@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facturas a Caja</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: una columna de mostrador, pensada para el pulgar; barra de total fija sobre la navegación inferior. */
+:root{
+  --bg:#f3f4f1; --surface:#ffffff; --ink:#1b2126; --muted:#5f6b73; --line:#d9ddd6;
+  --accent:#1f4e79; --accent-ink:#ffffff;
+  --verde:#1f8a4c; --verde-soft:#e2f3e8; --rojo:#c0392b; --rojo-soft:#fae5e2; --warn:#a15c00;
+  --ama:#f2c230; --ama-ink:#3a2c00; --bla:#ffffff; --bla-ink:#1b2126;
+  --display:"Barlow Condensed","Arial Narrow",sans-serif; --body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14181b; --surface:#1e2428; --ink:#eceeea; --muted:#9aa5ab; --line:#333c42;
+    --accent:#6fa8dc; --accent-ink:#0e1418;
+    --verde:#46c07a; --verde-soft:#1a3526; --rojo:#ef6b5c; --rojo-soft:#40201c; --warn:#e0a64a;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14181b; --surface:#1e2428; --ink:#eceeea; --muted:#9aa5ab; --line:#333c42;
+  --accent:#6fa8dc; --accent-ink:#0e1418;
+  --verde:#46c07a; --verde-soft:#1a3526; --rojo:#ef6b5c; --rojo-soft:#40201c; --warn:#e0a64a;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.35;padding-bottom:150px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:14px 16px 6px;max-width:640px;margin:0 auto}
+header h1{font-family:var(--display);font-size:28px;margin:0;letter-spacing:.02em;text-transform:uppercase}
+#estado-conexion{font-size:13px;color:var(--muted);text-align:right}
+main{max-width:640px;margin:0 auto;padding:0 16px;display:flex;flex-direction:column;gap:14px}
+section[hidden]{display:none}
+[hidden]{display:none !important}
+.bloque{display:flex;flex-direction:column;gap:14px}
+section{display:flex;flex-direction:column;gap:14px}
+h2{font-family:var(--display);font-size:22px;margin:6px 0 0;text-transform:uppercase;letter-spacing:.03em}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+input,textarea{font:inherit;font-size:18px;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:8px;padding:11px 12px;width:100%;min-width:0}
+textarea{font-size:15px;min-height:110px}
+input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:12px 16px;cursor:pointer;background:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.sec{background:transparent;color:var(--accent);border:1.5px solid var(--accent)}
+button.peligro{background:transparent;color:var(--rojo);border:1.5px solid var(--rojo)}
+button.armado{background:var(--warn);color:#fff;border-color:var(--warn)}
+.fila{display:flex;gap:10px;flex-wrap:wrap}
+.fila>*{flex:1 1 140px}
+.tickets{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tickets button{font-family:var(--display);font-size:24px;letter-spacing:.04em;padding:18px 8px;border:3px solid transparent;display:flex;flex-direction:column;align-items:center;gap:2px}
+.tickets small{font-family:var(--body);font-size:12px;font-weight:600;letter-spacing:.05em}
+.tickets [data-add="amarillo"]{background:var(--ama);color:var(--ama-ink);border-color:var(--ama-ink)}
+.tickets [data-add="blanco"]{background:var(--bla);color:var(--bla-ink);border-color:var(--bla-ink)}
+.chip{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.05em;padding:1px 7px;border-radius:10px;text-transform:uppercase;border:1px solid var(--bla-ink)}
+.chip.amarillo{background:var(--ama);color:var(--ama-ink)}
+.chip.blanco{background:var(--bla);color:var(--bla-ink)}
+.linea.amarillo{border-left:10px solid var(--ama)}
+.linea.blanco{border-left:10px solid var(--muted)}
+.porcolor{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.agregar{display:grid;grid-template-columns:1fr 64px 104px;gap:8px;align-items:end}
+#sug{display:flex;flex-direction:column;gap:6px}
+#sug button{background:var(--surface);color:var(--ink);border:1.5px solid var(--line);font-weight:500;text-align:left;display:flex;justify-content:space-between;gap:10px}
+#sug b{font-variant-numeric:tabular-nums}
+.aviso{font-size:14px;color:var(--warn);min-height:1.2em;margin:0}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.linea,.prod{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center}
+.linea .nom,.prod .nom{font-weight:600;overflow-wrap:anywhere}
+.linea .det,.prod .det{font-size:13px;color:var(--muted)}
+.num{font-variant-numeric:tabular-nums;font-weight:700;text-align:right}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{padding:4px 10px;font-size:18px;line-height:1}
+.qty span{min-width:28px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.vacio{color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:8px;padding:16px;text-align:center;margin:0}
+.barra-total{position:fixed;left:0;right:0;bottom:58px;background:var(--surface);border-top:1px solid var(--line);padding:10px 16px}
+.barra-total>div{max-width:640px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.barra-total .t{display:flex;flex-direction:column}
+.barra-total .t small{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.05em}
+.barra-total .t b{font-family:var(--display);font-size:32px;line-height:1;font-variant-numeric:tabular-nums}
+.barra-total button{font-size:18px;padding:14px 18px}
+nav{position:fixed;left:0;right:0;bottom:0;height:58px;background:var(--surface);border-top:1px solid var(--line);display:flex;justify-content:center}
+nav button{background:none;border-radius:0;flex:1 1 0;max-width:160px;text-align:center;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;color:var(--muted);font-weight:600;font-size:14px;line-height:1.1;padding:0 2px;border-top:3px solid transparent}
+nav button[aria-current="page"]{color:var(--accent);border-top-color:var(--accent)}
+nav .cuenta{background:var(--rojo);color:#fff;border-radius:10px;font-size:12px;padding:1px 7px;font-variant-numeric:tabular-nums}
+.pedido{background:var(--surface);border:1px solid var(--line);border-left:10px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.pedido.verde{border-left-color:var(--verde)}
+.pedido.rojo{border-left-color:var(--rojo)}
+.pedido .cab{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.pedido .cli{font-size:20px;font-weight:700;overflow-wrap:anywhere}
+.pedido .meta{font-size:13px;color:var(--muted)}
+.pedido .tot{font-family:var(--display);font-size:28px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.encab{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+.dato{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dato small{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.dato b{font-size:16px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+.precio-ed{width:96px;font-size:15px;padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
+.lista{font-size:11px;font-weight:500;color:var(--muted);text-decoration:line-through}
+.items td,.items th{padding:6px 8px 6px 0;border-top:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.items th{border-top:0;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-align:left}
+.items th.num{text-align:right}
+.items td.num,.items th.num{padding-left:8px;padding-right:0}
+.items td.prodn{white-space:normal;min-width:110px;font-weight:600}
+.totales{border-top:2px solid var(--ink);padding-top:8px;align-items:end}
+.totales .dato b{text-align:left;font-size:18px}
+.totales .gran{text-align:right}
+.totales .gran b{font-family:var(--display);font-size:26px;text-align:right}
+.guia{margin:0;font-weight:600;color:var(--accent);background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:8px;padding:10px 12px}
+details.pedido>summary{cursor:pointer;font-weight:700;font-size:17px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+details.pedido>summary span{font-weight:500;color:var(--muted);font-size:14px}
+details.pedido[open]>summary{margin-bottom:4px}
+.turno{font-family:var(--display);font-size:15px;color:var(--muted);letter-spacing:.05em}
+.pill{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.05em;padding:2px 8px;border-radius:10px;text-transform:uppercase}
+.pill.verde{background:var(--verde-soft);color:var(--verde)}
+.pill.rojo{background:var(--rojo-soft);color:var(--rojo)}
+.pill.gris{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:3px 0;vertical-align:top}
+td.num{padding-left:10px;white-space:nowrap}
+.resumen{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.resumen div{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.resumen small{display:block;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.resumen b{font-family:var(--display);font-size:26px;font-variant-numeric:tabular-nums}
+#toast{position:fixed;left:16px;right:16px;bottom:160px;margin:0 auto;max-width:480px;background:var(--ink);color:var(--bg);padding:12px 14px;border-radius:8px;text-align:center;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.ver{opacity:1}
+@media (prefers-reduced-motion: reduce){#toast{transition:none}}
+
+/* ---------- mejoras: pantalla ancha, ventanas, factura comercial, impresión ---------- */
+.rejilla{display:flex;flex-direction:column;gap:12px}
+@media (min-width:900px){
+  header,main{max-width:1180px}
+  #v-vender,#v-pedidos,#v-productos{width:100%;max-width:760px;margin:0 auto}
+  #v-pedidos .rejilla,#mios>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr))}
+  .rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));align-items:start}
+  .barra-total>div{max-width:760px}
+  #toast{bottom:90px}
+}
+.encab.dos{grid-template-columns:repeat(3,minmax(0,1fr))}
+.acciones{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.acciones>*{flex:1 1 130px}
+.acciones label{flex:1 1 100%}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:8px;padding:10px;width:100%}
+.velo{position:fixed;inset:0;background:rgba(10,14,18,.72);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:12px}
+.panel{background:var(--surface);color:var(--ink);border-radius:10px;padding:12px;width:100%;max-width:460px;display:flex;flex-direction:column;gap:10px;margin:auto}
+.panel.ancho{max-width:820px}
+.cab-modal{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#camara{width:100%;min-height:60px;border-radius:8px;overflow:hidden;background:#000}
+#camara:empty{display:none}
+.foto{font-size:13px;text-transform:none;letter-spacing:0}
+.foto input{font-size:14px;padding:8px}
+.edit-qty{display:inline-flex;align-items:center;gap:6px}
+.edit-qty button{padding:2px 10px;font-size:18px;line-height:1.2}
+/* La factura siempre se ve clara (como el papel), aunque el sistema use tema oscuro. */
+.hoja{background:#fff;color:#111;border:1px solid #444;padding:18px;font-family:Arial,Helvetica,sans-serif;font-size:14px;display:flex;flex-direction:column;gap:12px}
+.hoja .top{display:grid;grid-template-columns:150px 1fr 190px;gap:12px;align-items:stretch}
+.hoja .logo{border:1px dashed #888;display:flex;align-items:center;justify-content:center;min-height:80px;color:#888;font-size:12px;text-align:center;overflow:hidden}
+.hoja .logo img{max-width:100%;max-height:90px;object-fit:contain}
+.hoja .nombre-neg{display:flex;flex-direction:column;justify-content:center;text-align:center;gap:2px}
+.hoja .nombre-neg b{font-size:20px;text-transform:uppercase}
+.hoja .nombre-neg span{font-size:12px;color:#444}
+.hoja .caja-nro{border:2px solid #111;display:flex;flex-direction:column}
+.hoja .caja-nro>div{padding:6px 8px;text-align:center}
+.hoja .caja-nro .t{font-size:11px;font-weight:700;letter-spacing:.06em;background:#eee;border-bottom:1px solid #111}
+.hoja .caja-nro .n{font-size:18px;font-weight:700;border-bottom:1px solid #111}
+.hoja .fecha{display:grid;grid-template-columns:repeat(3,1fr)}
+.hoja .fecha div{padding:2px;text-align:center}
+.hoja .fecha small{display:block;font-size:9px;background:#eee;border-bottom:1px solid #111;border-top:0}
+.hoja .fecha b{display:block;padding:3px 0}
+.hoja .fecha div+div{border-left:1px solid #111}
+.hoja .cliente{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+.hoja .campo{display:flex;gap:6px;align-items:baseline;border-bottom:1px solid #111;min-height:24px;min-width:0}
+.hoja .campo small{font-weight:700;font-size:11px;text-transform:uppercase;white-space:nowrap}
+.hoja .campo span{overflow-wrap:anywhere}
+.hoja .campo.ancho{grid-column:1 / -1}
+.hoja table.det{width:100%;border-collapse:collapse;font-size:13px}
+.hoja .det th{background:#eee;border:1px solid #111;padding:5px 6px;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.hoja .det td{border:1px solid #111;padding:4px 6px;height:24px;vertical-align:top}
+.hoja .det .c{text-align:center;width:70px}
+.hoja .det .m{text-align:right;width:110px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hoja .total-g{display:flex;justify-content:flex-end}
+.hoja .total-g div{border:2px solid #111;display:flex;gap:16px;padding:6px 12px;font-size:16px;font-weight:700;min-width:260px;justify-content:space-between}
+.hoja .pie{border-top:2px solid #111;padding-top:8px;text-align:center;font-size:12px;color:#222;display:flex;flex-direction:column;gap:2px}
+.hoja .aviso-cfg{font-size:12px;color:#a15c00}
+@media (max-width:620px){
+  .hoja{padding:10px}
+  .hoja .top{grid-template-columns:1fr 1fr}
+  .hoja .nombre-neg{grid-column:1 / -1;order:3}
+  .hoja .cliente{grid-template-columns:1fr}
+}
+@media print{
+  @page{margin:10mm}
+  html,body{background:#fff !important;padding:0 !important}
+  header,main,nav,#toast,#lector,.no-imprimir,.barra-total{display:none !important}
+  #modal{position:static !important;display:block !important;background:none !important;padding:0 !important;overflow:visible !important}
+  #modal .panel{max-width:none !important;padding:0 !important;margin:0 !important;background:#fff !important;border-radius:0 !important}
+  .hoja{border:0 !important;padding:0 !important;color:#000 !important}
+  .hoja .top{grid-template-columns:150px 1fr 190px !important}
+  .hoja .cliente{grid-template-columns:1fr 1fr !important}
+  .hoja .nombre-neg{grid-column:auto !important;order:0 !important}
+  .hoja table{page-break-inside:auto}
+  .hoja tr{page-break-inside:avoid}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+.prod.h,.prod-h{display:grid;grid-template-columns:84px minmax(0,1fr) 96px auto;gap:8px;align-items:center}
+.prod.h .cod{font-variant-numeric:tabular-nums;color:var(--muted);font-weight:600;overflow-wrap:anywhere}
+.prod-h{padding:0 12px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.prod-h span:last-child{width:130px}
+@media (max-width:480px){.prod.h,.prod-h{grid-template-columns:62px minmax(0,1fr) 78px auto;gap:6px}.prod-h span:last-child{width:118px}.prod.h .num{font-size:14px}}
+#v-vender .guia.una-linea{font-size:clamp(11px,3.3vw,16px);white-space:nowrap;padding:8px 10px}
+#v-vender .tickets button{font-size:20px;padding:8px 6px;border-width:2px;gap:0}
+#v-vender .tickets small{font-size:10px}
+.foto-btn{display:block;text-align:center;font-weight:700;font-size:17px;text-transform:none;letter-spacing:0;color:var(--accent-ink);background:var(--accent);border-radius:8px;padding:14px;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <h1>Facturas a Caja</h1>
+  <div id="estado-conexion" role="status">Conectando…</div>
+</header>
+
+<main>
+  <section id="v-vender">
+    <p class="guia una-linea">Digita código y cantidad; toca el color del ticket.</p>
+    <div class="fila">
+      <label>Vendedor<input id="vendedor" autocomplete="off" placeholder="Tu nombre"></label>
+      <label>Cliente<input id="cliente" autocomplete="off" placeholder="Nombre o seña del cliente"></label>
+    </div>
+    <div class="agregar">
+      <label>Código o nombre<input id="codigo" autocomplete="off" autocapitalize="off" enterkeyhint="next"></label>
+      <label>Cant.<input id="cant" type="number" inputmode="numeric" min="1" value="1"></label>
+      <label>Valor<input id="valor" inputmode="numeric" autocomplete="off" placeholder="Lista"></label>
+    </div>
+    <button type="button" class="sec" id="btn-escanear">📷 Escanear código de barras</button>
+    <div id="sug"></div>
+    <div class="tickets" role="group" aria-label="Agregar con color de ticket">
+      <button type="button" data-add="amarillo">AMARILLO<small>REMISIÓN</small></button>
+      <button type="button" data-add="blanco">BLANCO<small>SIN REMISIÓN</small></button>
+    </div>
+    <p class="aviso" id="aviso-add" role="status"></p>
+    <div id="lineas" class="pedido"></div>
+    <div class="barra-total"><div>
+      <div class="t"><small>TOTAL</small><b id="total">$0</b></div>
+      <button type="button" id="btn-enviar">Enviar a Caja</button>
+    </div></div>
+  </section>
+
+  <section id="v-pedidos" hidden>
+    <h2>Mis facturas de hoy</h2>
+    <div id="mios"></div>
+  </section>
+
+  <section id="v-caja" hidden>
+    <h2>Por cobrar</h2>
+    <div id="caja-pend" class="rejilla"></div>
+    <h2>Cobrado hoy</h2>
+    <div class="resumen">
+      <div><small><span class="chip amarillo">Amarillo · Remisión</span></small><b id="r-ama">$0</b></div>
+      <div><small><span class="chip blanco">Blanco</span></small><b id="r-bla">$0</b></div>
+    </div>
+    <div id="caja-pag" class="rejilla"></div>
+  </section>
+
+  <section id="v-productos" hidden>
+    <h2>Productos</h2>
+    <div id="prod-clave" class="bloque">
+      <p class="guia">Esta sección es solo para el administrador.</p>
+      <label>Clave<input id="clave" type="password" inputmode="numeric" autocomplete="off"></label>
+      <button type="button" id="btn-clave">Entrar</button>
+      <p class="aviso" id="aviso-clave" role="status"></p>
+    </div>
+    <div id="prod-admin" class="bloque" hidden>
+    <div class="fila">
+      <label>Código<input id="p-cod" autocomplete="off"></label>
+      <label>Precio<input id="p-pre" inputmode="numeric" autocomplete="off"></label>
+    </div>
+    <label>Nombre<input id="p-nom" autocomplete="off"></label>
+    <button type="button" id="btn-prod">Guardar producto</button>
+    <ul id="lista-prod"></ul>
+    <h2>Cargar muchos desde Excel</h2>
+    <label>Pega filas con código, nombre y precio (una por línea)<textarea id="p-bulk" placeholder="1001	Arroz 500 g	2800"></textarea></label>
+    <button type="button" class="sec" id="btn-bulk">Cargar lista</button>
+    <p class="aviso" id="aviso-bulk" role="status"></p>
+    <button type="button" class="sec" id="btn-salir">Bloquear Productos</button>
+    </div>
+  </section>
+</main>
+
+<div id="lector" class="velo" hidden role="dialog" aria-modal="true" aria-label="Escanear código de barras">
+  <div class="panel">
+    <div class="cab-modal"><b>Escanear código</b><button type="button" class="sec" id="lector-cerrar">Cerrar</button></div>
+    <div id="camara"></div>
+    <p class="aviso" id="lector-msg" role="status"></p>
+    <div id="lector-elegir" hidden>
+      <p class="guia" id="lector-prod"></p>
+      <div class="tickets">
+        <button type="button" data-lcolor="amarillo">AMARILLO<small>REMISIÓN</small></button>
+        <button type="button" data-lcolor="blanco">BLANCO<small>AGREGAR</small></button>
+      </div>
+      <button type="button" class="sec" data-lcolor="" style="margin-top:8px;width:100%">Cancelar</button>
+    </div>
+    <label class="foto-btn">📸 Tomar foto del código
+      <input type="file" id="lector-foto" accept="image/*" capture="environment" hidden></label>
+  </div>
+</div>
+
+<div id="modal" class="velo" hidden role="dialog" aria-modal="true" aria-label="Factura comercial">
+  <div class="panel ancho">
+    <div class="cab-modal no-imprimir"><b>Factura comercial</b>
+      <span class="fila" style="flex:0 0 auto;flex-wrap:nowrap"><button type="button" id="btn-imprimir">Imprimir</button><button type="button" class="sec" id="modal-cerrar">Cerrar</button></span></div>
+    <div id="hoja-factura"></div>
+  </div>
+</div>
+
+<div id="acceso" class="velo" hidden role="dialog" aria-modal="true" aria-label="Clave de acceso" style="z-index:90;background:var(--bg);align-items:center">
+  <div class="panel">
+    <b style="font-family:var(--display);font-size:28px;text-transform:uppercase">Facturas a Caja</b>
+    <p class="guia">Escribe la clave de acceso del personal.</p>
+    <label>Clave de acceso<input id="acc-clave" type="password" inputmode="numeric" autocomplete="off"></label>
+    <button type="button" id="acc-ok">Entrar</button>
+    <p class="aviso" id="acc-msg" role="status"></p>
+  </div>
+</div>
+
+<nav aria-label="Secciones">
+  <button type="button" data-vista="vender">Factura</button>
+  <button type="button" data-vista="pedidos">Mis pedidos</button>
+  <button type="button" data-vista="caja">Caja <span class="cuenta" id="n-caja" hidden>0</span></button>
+  <button type="button" data-vista="productos">Productos</button>
+</nav>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm = s => String(s || "").trim().toUpperCase();
+const fmt = n => "$" + Math.round(Number(n) || 0).toLocaleString("es-CO");
+const hora = ms => ms ? new Date(ms).toLocaleTimeString("es-CO", {hour:"2-digit", minute:"2-digit"}) : "";
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const colorDe = l => l && l.color === "amarillo" ? "amarillo" : "blanco";
+const conLista = l => l.precioLista && l.precioLista !== l.precio ? `<div class="lista">Lista ${fmt(l.precioLista)}</div>` : "";
+const sumaColor = (ls, c) => (ls || []).filter(l => colorDe(l) === c).reduce((s, l) => s + l.precio * l.cantidad, 0);
+// Llama una función del servidor (Code.gs) y devuelve una promesa.
+const METODOS = ["Efectivo", "Transferencia / Nequi", "Tarjeta"];
+const dos = n => String(n).padStart(2, "0");
+const vacio = t => t ? esc(t) : "—";
+// Dirección de la API (tu aplicación web de Google Apps Script). Se cambia solo aquí.
+const API_URL = "https://script.google.com/macros/s/AKfycbzov9qH9OwsUwz69rQ3rAqhw4V--BSJaXs3Wmpr4_1ZB6dQNYav1ZD6PMsgiYT1YGL86A/exec";
+let acceso = lsGet("acceso") || "", puerta = false;    // clave de acceso del personal; puerta = pantalla de clave abierta
+// Llama una función del servidor (Code.gs). La clave de acceso viaja en cada petición.
+const api = (fn, ...args) => fetch(API_URL, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify({fn, args, acceso})})
+  .then(r => r.json())
+  .then(j => {
+    if (j && j.ok) return j.datos;
+    const m = String((j && j.error) || "Error");
+    if (m.includes("ACCESO")) pedirAcceso(acceso ? "La clave de acceso no es válida. Escríbela de nuevo." : "");
+    throw new Error(m);
+  });
+function pedirAcceso(msg){
+  puerta = true; $("#acceso").hidden = false; $("#acc-msg").textContent = msg || "";
+  try { $("#acc-clave").focus(); } catch (e) {}
+}
+async function entrarAcceso(){
+  const c = $("#acc-clave").value.trim(), previa = acceso;
+  if (!c) { $("#acc-msg").textContent = "Escribe la clave."; return; }
+  $("#acc-ok").disabled = true; $("#acc-msg").textContent = "Comprobando…";
+  try {
+    acceso = c;
+    if (await api("verificarAcceso")) {
+      lsSet("acceso", c); puerta = false; $("#acceso").hidden = true; $("#acc-clave").value = ""; $("#acc-msg").textContent = "";
+      refrescar(); traerProductos(); api("obtenerConfig").then(x => { if (x) config = x; }, () => {}); foco();
+    } else { acceso = previa; $("#acc-msg").textContent = "Clave incorrecta."; }
+  } catch (e) {
+    acceso = previa;
+    $("#acc-msg").textContent = String(e && e.message).includes("BLOQUEO") ? "Demasiados intentos fallidos. Espera 10 minutos." : "No se pudo comprobar. Revisa la conexión e intenta de nuevo.";
+  }
+  $("#acc-ok").disabled = false;
+}
+
+let productos = new Map();          // clave: código normalizado
+let enviados = [], pagadosHoy = [];
+let borrador = {cliente:"", lineas:[]};
+try { const b = JSON.parse(lsGet("borrador") || "null"); if (b && Array.isArray(b.lineas)) borrador = b; } catch (e) {}
+let enviando = false, vista = "vender";
+let config = {nombre:"", logo:"", direccion:"", telefono:"", redes:""};
+let editId = "", modalId = "", metodoSel = {};      // factura en edición, factura abierta en la ventana, método elegido por factura
+let cola = Promise.resolve(), pend = 0;              // operaciones de Caja en curso (se ejecutan una tras otra)
+function encolar(fn){
+  pend++;
+  const r = cola.then(fn);
+  cola = r.then(() => {}, () => {});
+  return r.then(x => { pend--; return x; }, e => { pend--; throw e; });
+}
+
+/* ---------- utilidades de interfaz ---------- */
+let toastT;
+function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("ver"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("ver"), 3200); }
+function falla(){ toast("No se pudo guardar. Revisa la conexión e intenta de nuevo."); }
+// Botón de dos toques: el primero arma, el segundo ejecuta.
+function confirmar(btn, accion){
+  if (btn.classList.contains("armado")) { btn.classList.remove("armado"); btn.textContent = btn.dataset.txt; accion(); return; }
+  btn.dataset.txt = btn.dataset.txt || btn.textContent;
+  btn.classList.add("armado"); btn.textContent = "Toca otra vez para confirmar";
+  setTimeout(() => { if (btn.isConnected && btn.classList.contains("armado")) { btn.classList.remove("armado"); btn.textContent = btn.dataset.txt; } }, 3500);
+}
+
+/* ---------- navegación ---------- */
+const VISTAS = ["vender","pedidos","caja","productos"];
+const foco = () => { try { $("#codigo").focus({preventScroll:true}); } catch (e) {} };
+function ir(v){
+  vista = VISTAS.includes(v) ? v : "vender";
+  VISTAS.forEach(x => { $("#v-" + x).hidden = x !== vista; });
+  document.querySelectorAll("nav button").forEach(b => { if (b.dataset.vista === vista) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
+  window.scrollTo(0, 0);
+  if (vista === "vender") foco();
+  if (vista !== "caja") editId = "";
+  if (vista === "caja" || vista === "pedidos") refrescar();
+  if (vista === "productos") traerProductos(); else claveProd = "";   // al salir de Productos se vuelve a bloquear
+  pintarCandado();
+}
+
+/* ---------- factura ---------- */
+const totalDe = ls => ls.reduce((s, l) => s + l.precio * l.cantidad, 0);
+function guardarBorrador(){ lsSet("borrador", JSON.stringify(borrador)); }
+function pintarVender(){
+  const ls = borrador.lineas;
+  $("#lineas").innerHTML = (ls.length ? `<div class="scroll"><table class="items">
+      <tr><th>Ticket</th><th>Código</th><th>Producto</th><th>Cant.</th><th class="num">Valor</th><th class="num">Subtotal</th><th></th></tr>
+      ${ls.map((l, i) => `<tr><td><span class="chip ${colorDe(l)}">${colorDe(l) === "amarillo" ? "Amarillo" : "Blanco"}</span></td><td>${esc(l.codigo)}</td><td class="prodn">${esc(l.nombre)}</td>
+        <td><div class="qty"><button type="button" class="sec" data-menos="${i}" aria-label="Quitar uno">−</button><span>${l.cantidad}</span><button type="button" class="sec" data-mas="${i}" aria-label="Agregar uno">+</button></div></td>
+        <td class="num"><input class="precio-ed" data-precio="${i}" inputmode="numeric" value="${esc(l.precio)}" aria-label="Valor de ${esc(l.nombre)}">${conLista(l)}</td><td class="num">${fmt(l.precio * l.cantidad)}</td>
+        <td class="num"><button type="button" class="peligro" data-quitar="${i}" style="padding:6px 10px">Quitar</button></td></tr>`).join("")}
+    </table></div>` : `<p class="vacio" style="border:0;padding:8px">Aún no hay productos en este pedido.</p>`) + `
+    <div class="encab totales">
+      <div class="dato"><small><span class="chip amarillo">Amarillo · Remisión</span></small><b class="num">${fmt(sumaColor(ls, "amarillo"))}</b></div>
+      <div class="dato"><small><span class="chip blanco">Blanco</span></small><b class="num">${fmt(sumaColor(ls, "blanco"))}</b></div>
+      <div class="dato gran"><small>Total general</small><b class="num">${fmt(totalDe(ls))}</b></div>
+    </div>`;
+  $("#total").textContent = fmt(totalDe(ls));
+  $("#btn-enviar").disabled = enviando || !$("#vendedor").value.trim();
+  $("#btn-enviar").textContent = enviando ? "Enviando…" : "Enviar a Caja";
+}
+function coincidencias(q){
+  const n = norm(q); if (!n) return [];
+  const todos = [...productos.values()];
+  const exacto = todos.filter(p => norm(p.codigo) === n);
+  const empieza = todos.filter(p => norm(p.codigo) !== n && norm(p.codigo).startsWith(n));
+  const nombre = todos.filter(p => !norm(p.codigo).startsWith(n) && norm(p.nombre).includes(n));
+  return [...exacto, ...empieza, ...nombre].slice(0, 6);
+}
+function pintarSug(){
+  const lista = coincidencias($("#codigo").value);
+  const exacto = productos.get(norm($("#codigo").value));
+  $("#valor").placeholder = exacto ? fmt(exacto.precio) : "Lista";
+  $("#sug").innerHTML = lista.map(p => `<button type="button" data-cod="${esc(p.codigo)}"><span>${esc(p.codigo)} · ${esc(p.nombre)}</span><b>${fmt(p.precio)}</b></button>`).join("");
+}
+function sumarLinea(p, color, cant, precio){
+  const lista = Number(p.precio) || 0; precio = precio || lista;
+  const ya = borrador.lineas.find(l => norm(l.codigo) === norm(p.codigo) && colorDe(l) === color && l.precio === precio);
+  if (ya) ya.cantidad += cant; else borrador.lineas.push({codigo:p.codigo, nombre:p.nombre, precio, precioLista:lista, cantidad:cant, color});
+  guardarBorrador(); pintarVender();
+}
+// Última línea de la factura actual con ese código (en cualquier color), o undefined.
+function lineaDe(cod){ for (let i = borrador.lineas.length - 1; i >= 0; i--) if (norm(borrador.lineas[i].codigo) === norm(cod)) return borrador.lineas[i]; }
+// Busca un producto por el texto leído; un EAN-13 que empiece por 0 también se prueba como UPC-A de 12 dígitos.
+function productoLeido(t){
+  t = String(t || "").trim();
+  return productos.get(norm(t)) || (/^0\d{12}$/.test(t) ? productos.get(norm(t.slice(1))) : undefined);
+}
+function agregar(cod, color){
+  const p = productos.get(norm(cod));
+  if (!p) { $("#aviso-add").textContent = productos.size ? `No existe un producto con el código "${cod}".` : "Aún no hay productos. Cárgalos en la pestaña Productos."; return; }
+  const cant = Math.max(1, parseInt($("#cant").value, 10) || 1);
+  const lista = Number(p.precio) || 0, escrito = precioDe($("#valor").value);
+  if ($("#valor").value.trim() && escrito <= 0) { $("#aviso-add").textContent = "El valor debe ser un número mayor que cero."; $("#valor").focus(); return; }
+  const precio = escrito > 0 ? escrito : lista;
+  sumarLinea(p, color, cant, precio);
+  $("#codigo").value = ""; $("#cant").value = "1"; $("#valor").value = ""; $("#aviso-add").textContent = "";
+  guardarBorrador(); pintarSug(); pintarVender(); $("#codigo").focus();
+}
+function agregarDesdeCampo(color){
+  const q = $("#codigo").value.trim();
+  if (!q) { $("#aviso-add").textContent = "Primero digita el código del producto."; $("#codigo").focus(); return; }
+  if (productos.has(norm(q))) return agregar(q, color);
+  const lista = coincidencias(q);
+  if (lista.length === 1) return agregar(lista[0].codigo, color);
+  $("#aviso-add").textContent = lista.length ? "Hay varios productos parecidos. Toca uno de la lista y luego el color." : `No existe un producto con el código "${q}".`;
+}
+function falta(msg, campo){ toast(msg); if (campo) { $(campo).focus(); $(campo).scrollIntoView({block:"center"}); } }
+async function enviar(){
+  if (enviando) return;
+  if (!$("#vendedor").value.trim()) return falta("Falta el nombre del vendedor.", "#vendedor");
+  if (!$("#cliente").value.trim()) return falta("Falta el nombre del cliente.", "#cliente");
+  if (!borrador.lineas.length) return falta("Agrega al menos un producto.", "#codigo");
+  enviando = true; pintarVender();
+  const vendedor = $("#vendedor").value.trim();
+  try {
+    const d = await api("enviarFactura", {vendedor, cliente: $("#cliente").value.trim(), lineas: borrador.lineas});
+    lsSet("vendedor", vendedor);
+    borrador = {cliente:"", lineas:[]}; guardarBorrador();
+    $("#vendedor").value = ""; $("#cliente").value = ""; $("#codigo").value = ""; $("#cant").value = "1"; $("#valor").value = ""; $("#aviso-add").textContent = ""; pintarSug();
+    aplicar(d);
+    toast("Factura enviada a caja."); window.scrollTo(0, 0); foco();
+  } catch (e) { falla(); }
+  enviando = false; pintarVender();
+}
+
+/* ---------- tarjetas ---------- */
+function tarjeta(p, estado, cuando, botones, editando){
+  // Se conserva la posición original de cada línea para poder editarla.
+  const ls = (p.lineas || []).map((l, i) => ({l, i})).sort((x, y) => colorDe(x.l).localeCompare(colorDe(y.l)) || x.i - y.i);
+  const cant = (l, i) => editando
+    ? `<span class="edit-qty"><button type="button" class="sec" data-cop="menos" data-cid="${esc(p.id)}" data-ci="${i}" aria-label="Quitar uno">−</button><b>${esc(l.cantidad)}</b><button type="button" class="sec" data-cop="mas" data-cid="${esc(p.id)}" data-ci="${i}" aria-label="Agregar uno">+</button></span>`
+    : esc(l.cantidad);
+  return `<article class="pedido">
+    <div class="encab">
+      <div class="dato"><small>Factura N° ${esc(p.numero || p.id)}</small><span><span class="pill gris">${estado}</span> <span class="meta">${hora(cuando)}</span></span></div>
+      <div class="dato"><small>Vendedor</small><b>${esc(p.vendedor)}</b></div>
+      <div class="dato"><small>Cliente</small><b>${esc(p.cliente)}</b></div>
+    </div>
+    <div class="encab dos">
+      <div class="dato"><small>Método de pago</small><b>${vacio(p.metodo)}</b></div>
+    </div>
+    <div class="scroll"><table class="items">
+      <tr><th>Ticket</th><th>Código</th><th>Producto</th><th class="num">Cant.</th><th class="num">Valor</th><th class="num">Subtotal</th>${editando ? "<th></th>" : ""}</tr>
+      ${ls.map(({l, i}) => `<tr><td><span class="chip ${colorDe(l)}">${colorDe(l) === "amarillo" ? "Amarillo" : "Blanco"}</span></td><td>${esc(l.codigo)}</td><td class="prodn">${esc(l.nombre)}</td><td class="num">${cant(l, i)}</td><td class="num">${fmt(l.precio)}${conLista(l)}</td><td class="num">${fmt(l.precio * l.cantidad)}</td>${editando ? `<td class="num"><button type="button" class="peligro" data-cop="quitar" data-cid="${esc(p.id)}" data-ci="${i}" style="padding:4px 8px">Quitar</button></td>` : ""}</tr>`).join("")}
+    </table></div>
+    <div class="encab totales">
+      <div class="dato"><small><span class="chip amarillo">Amarillo · Remisión</span></small><b class="num">${fmt(sumaColor(ls.map(x => x.l), "amarillo"))}</b></div>
+      <div class="dato"><small><span class="chip blanco">Blanco</span></small><b class="num">${fmt(sumaColor(ls.map(x => x.l), "blanco"))}</b></div>
+      <div class="dato gran"><small>Total general</small><b class="num">${fmt(totalDe(p.lineas || []))}</b></div>
+    </div>${botones || ""}</article>`;
+}
+const botonVer = id => `<button type="button" class="sec" data-ver="${esc(id)}">Ver factura</button>`;
+let huellaCaja = "";
+function pintarCaja(forzar){
+  const n = $("#n-caja"); n.textContent = enviados.length; n.hidden = !enviados.length;
+  $("#r-ama").textContent = fmt(pagadosHoy.reduce((s, p) => s + sumaColor(p.lineas, "amarillo"), 0));
+  $("#r-bla").textContent = fmt(pagadosHoy.reduce((s, p) => s + sumaColor(p.lineas, "blanco"), 0));
+  const huella = JSON.stringify([enviados, pagadosHoy, editId, metodoSel]);
+  if (!forzar && huella === huellaCaja) return;                          // nada cambió: no se repinta (refresco silencioso)
+  if (document.querySelector("#caja-pend .armado")) return;              // espera el segundo toque; se repinta en el siguiente ciclo
+  huellaCaja = huella;
+  $("#caja-pend").innerHTML = enviados.length ? enviados.map((p, i) => {
+    const m = metodoSel[p.id] || METODOS[0], edit = editId === p.id;
+    return tarjeta(p, "Turno " + (i + 1), p.enviado,
+      `<div class="acciones">
+        <label>Método de pago<select data-metodo="${esc(p.id)}" aria-label="Método de pago">${METODOS.map(x => `<option${x === m ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+        <button type="button" class="sec" data-editarf="${esc(p.id)}">${edit ? "Listo" : "Editar"}</button>
+        ${botonVer(p.id)}
+        <button type="button" data-cobrar="${esc(p.id)}">Cobrado</button>
+        <button type="button" class="peligro" data-anular="${esc(p.id)}">Anular</button>
+      </div>`, edit);
+  }).join("") : `<p class="vacio">No hay facturas esperando.</p>`;
+  $("#caja-pag").innerHTML = pagadosHoy.map(p => tarjeta(p, "Cobrado", p.pagado, `<div class="acciones">${botonVer(p.id)}</div>`)).join("");
+}
+// Cambios de la caja sobre una factura 'enviado': cantidad +/− o quitar un producto. Se guardan en orden.
+function editarLinea(id, i, op){
+  const p = enviados.find(x => x.id === id), l = p && p.lineas[i];
+  if (!l) return;
+  const quita = op === "quitar" || (op === "menos" && l.cantidad <= 1);
+  if (quita && p.lineas.length === 1) return toast("Una factura necesita al menos un producto. Usa Anular si ya no va.");
+  if (op === "mas") l.cantidad++; else if (quita) p.lineas.splice(i, 1); else l.cantidad--;
+  p.total = totalDe(p.lineas);
+  pintarCaja(true); pintarModal();
+  const copia = JSON.parse(JSON.stringify(p.lineas));
+  encolar(() => api("editarFactura", id, copia)).then(d => { if (!pend) aplicar(d); }, () => { falla(); refrescar(); });
+}
+function pintarMios(){
+  const yo = norm($("#vendedor").value || lsGet("vendedor"));
+  const a = enviados.filter(p => norm(p.vendedor) === yo), b = pagadosHoy.filter(p => norm(p.vendedor) === yo);
+  if (!yo) { $("#mios").innerHTML = `<p class="vacio">Escribe tu nombre en la pestaña Factura para ver tus pedidos.</p>`; return; }
+  $("#mios").innerHTML = (a.length || b.length) ? `<div style="display:flex;flex-direction:column;gap:12px">` +
+    a.map(p => tarjeta(p, "En caja", p.enviado)).join("") +
+    b.map(p => tarjeta(p, "Cobrado", p.pagado)).join("") + `</div>`
+    : `<p class="vacio">Hoy no has enviado facturas a caja.</p>`;
+}
+
+/* ---------- productos (protegidos con clave) ---------- */
+let claveProd = "";
+function pintarCandado(){
+  $("#prod-clave").hidden = !!claveProd; $("#prod-admin").hidden = !claveProd;
+  if (!claveProd && vista === "productos") { try { $("#clave").focus(); } catch (e) {} }
+}
+async function entrarProductos(){
+  const c = $("#clave").value.trim();
+  if (!c) { $("#aviso-clave").textContent = "Escribe la clave."; return; }
+  $("#btn-clave").disabled = true; $("#aviso-clave").textContent = "Comprobando…";
+  try {
+    if (await api("verificarClave", c)) { claveProd = c; $("#clave").value = ""; $("#aviso-clave").textContent = ""; pintarCandado(); }
+    else $("#aviso-clave").textContent = "Clave incorrecta.";
+  } catch (e) {
+    const m = String((e && e.message) || e || "");
+    $("#aviso-clave").textContent = m.includes("BLOQUEO") ? "Demasiados intentos fallidos. Espera 10 minutos e intenta de nuevo."
+      : "No se pudo comprobar la clave. Revisa la conexión e intenta de nuevo. (" + m.slice(0, 120) + ")";
+  }
+  $("#btn-clave").disabled = false;
+}
+function fallaProd(e){
+  if (String(e && e.message).includes("CLAVE")) { claveProd = ""; pintarCandado(); toast("La clave ya no es válida. Escríbela de nuevo."); }
+  else falla();
+}
+function precioDe(s){
+  let t = String(s).replace(/[^\d,.-]/g, "");
+  if (/^\d{1,3}([.,]\d{3})+$/.test(t)) t = t.replace(/[.,]/g, ""); else t = t.replace(",", ".");
+  return Math.round(parseFloat(t) || 0);
+}
+let huellaProd = "";
+function aplicarProductos(lista){
+  const huella = JSON.stringify(lista || []);
+  if (huella === huellaProd) return;          // sin cambios: no se repinta
+  huellaProd = huella;
+  productos = new Map((lista || []).map(p => [norm(p.codigo), p]));
+  pintarProductos(); pintarSug();
+}
+function traerProductos(){ if (puerta) return Promise.resolve(); return api("obtenerProductos").then(aplicarProductos, () => {}); }
+function pintarProductos(){
+  if (document.querySelector("#lista-prod .armado")) { huellaProd = ""; return; }   // espera el segundo toque de Borrar
+  const lista = [...productos.values()].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "es", {numeric:true}));
+  $("#lista-prod").innerHTML = lista.length ? `<li class="prod-h"><span>Código</span><span>Producto</span><span class="num">Precio</span><span></span></li>` + lista.map(p => `<li class="prod h"><span class="cod">${esc(p.codigo)}</span><span class="nom">${esc(p.nombre)}</span><span class="num">${fmt(p.precio)}</span>
+    <span class="fila" style="flex-wrap:nowrap;gap:6px;flex:0 0 auto"><button type="button" class="sec" data-editar="${esc(p.codigo)}" style="padding:6px 10px">Editar</button><button type="button" class="peligro" data-borrar="${esc(p.codigo)}" style="padding:6px 10px">Borrar</button></span></li>`).join("")
+    : `<li class="vacio">Aún no hay productos.</li>`;
+}
+async function guardarProducto(){
+  const codigo = $("#p-cod").value.trim(), nombre = $("#p-nom").value.trim(), precio = precioDe($("#p-pre").value);
+  if (!codigo || !nombre || !precio) return toast("Completa código, nombre y precio.");
+  $("#btn-prod").disabled = true;
+  try { aplicarProductos(await api("guardarProducto", {codigo, nombre, precio}, claveProd)); $("#p-cod").value = $("#p-nom").value = $("#p-pre").value = ""; toast("Producto guardado."); } catch (e) { fallaProd(e); }
+  $("#btn-prod").disabled = false;
+}
+async function cargarLista(){
+  const filas = $("#p-bulk").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(l.includes("\t") ? "\t" : ";").map(x => x.trim()));
+  const buenas = filas.filter(f => f.length >= 3 && f[0] && f[1] && precioDe(f[2]));
+  if (!buenas.length) { $("#aviso-bulk").textContent = "No encontré filas válidas. Cada línea lleva código, nombre y precio separados por tabulación o punto y coma."; return; }
+  $("#btn-bulk").disabled = true; $("#aviso-bulk").textContent = `Cargando ${buenas.length} productos…`;
+  try {
+    aplicarProductos(await api("cargarProductos", buenas.map(f => ({codigo:f[0], nombre:f[1], precio:precioDe(f[2])})), claveProd));
+    $("#aviso-bulk").textContent = `Listo: ${buenas.length} productos cargados` + (filas.length > buenas.length ? `, ${filas.length - buenas.length} filas omitidas por estar incompletas.` : "."); $("#p-bulk").value = "";
+  } catch (e) { fallaProd(e); $("#aviso-bulk").textContent = "No se pudo cargar la lista. Intenta de nuevo."; }
+  $("#btn-bulk").disabled = false;
+}
+
+/* ---------- datos ---------- */
+const est = $("#estado-conexion");
+function aplicar(d){
+  if (!d) return;
+  enviados = d.enviados || []; pagadosHoy = d.pagadosHoy || [];
+  est.textContent = "En línea · " + hora(Date.now());
+  if (editId && !enviados.some(p => p.id === editId)) editId = "";
+  pintarCaja(); pintarMios(); pintarModal();
+}
+let pidiendo = false;
+function refrescar(){
+  if (pidiendo || puerta) return;
+  pidiendo = true;
+  api("obtenerFacturas").then(d => { if (!pend) aplicar(d); }, () => { est.textContent = "Sin conexión. Reintentando…"; }).then(() => { pidiendo = false; });
+}
+
+/* ---------- sonido y vibración ---------- */
+let audio;
+function pitido(ok){
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = ok ? 1100 : 280; g.gain.value = 0.15; o.connect(g); g.connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + (ok ? 0.12 : 0.3)); } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]); } catch (e) {}
+}
+
+/* ---------- escáner de código de barras (html5-qrcode, se descarga solo al abrir el lector) ---------- */
+const LIBS = ["html5-qrcode.min.js"];   // la librería (v2.3.8) está en el mismo repositorio, no se descarga de terceros
+let libP = null, lector = null, lectorActivo = false, lectorProd = null, ultimaLectura = {t:"", ms:0};
+function cargarLib(){
+  if (window.Html5Qrcode) return Promise.resolve();
+  if (libP) return libP;
+  libP = LIBS.reduce((p, url) => p.catch(() => new Promise((ok, no) => {
+    const sc = document.createElement("script"); sc.src = url; sc.async = true;
+    sc.onload = () => window.Html5Qrcode ? ok() : no(new Error("lib")); sc.onerror = () => { sc.remove(); no(new Error("lib")); };
+    document.head.appendChild(sc);
+  })), Promise.reject()).catch(e => { libP = null; throw e; });
+  return libP;
+}
+const msgLector = t => { $("#lector-msg").textContent = t || ""; };
+function nuevoLector(){
+  if (lector) return lector;
+  const F = window.Html5QrcodeSupportedFormats, cfg = {verbose:false, experimentalFeatures:{useBarCodeDetectorIfSupported:true}};
+  if (F) cfg.formatsToSupport = [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.QR_CODE].filter(x => x !== undefined);
+  lector = new Html5Qrcode("camara", cfg);
+  return lector;
+}
+async function abrirLector(){
+  $("#lector").hidden = false; lectorProd = null; $("#lector-elegir").hidden = true; msgLector("Iniciando cámara…");
+  pitido(true);   // también prepara el sonido, que el navegador solo permite tras un toque
+  try { await cargarLib(); } catch (e) { msgLector("No se pudo cargar el lector (¿sin internet?). Usa la foto del código o digítalo."); return; }
+  try {
+    await nuevoLector().start({facingMode:"environment"},
+      {fps:10, qrbox:(w, h) => ({width:Math.floor(Math.min(w * 0.9, 380)), height:Math.floor(Math.min(h * 0.6, 200))})},
+      alLeer, () => {});
+    lectorActivo = true; msgLector("Apunta al código de barras.");
+  } catch (e) { msgLector("Google no deja usar la cámara en vivo dentro de esta app. Toca «Tomar foto del código»: la lectura es igual de rápida."); }
+}
+async function cerrarLector(){
+  $("#lector").hidden = true; lectorProd = null;
+  try { if (lector && lectorActivo) await lector.stop(); if (lector) lector.clear(); } catch (e) {}
+  lector = null; lectorActivo = false; foco();
+}
+// Un código ya presente en la factura suma 1; uno nuevo pide el color del ticket.
+function alLeer(texto){
+  const ahora = Date.now();
+  if (texto === ultimaLectura.t && ahora - ultimaLectura.ms < 2000) { ultimaLectura.ms = ahora; return; }   // la misma etiqueta frente a la cámara
+  ultimaLectura = {t:texto, ms:ahora};
+  if (lectorProd) return;                                    // esperando que elijan el color
+  const p = productoLeido(texto);
+  if (!p) { pitido(false); msgLector(`El código ${texto} no existe en Productos.`); return; }
+  const ya = lineaDe(p.codigo);
+  if (ya) { ya.cantidad++; guardarBorrador(); pintarVender(); pitido(true); msgLector(`${p.nombre}: ahora ${ya.cantidad}`); return; }
+  pitido(true); lectorProd = p;
+  $("#lector-prod").textContent = `${p.nombre} · ${fmt(p.precio)} — ¿qué ticket lleva?`; $("#lector-elegir").hidden = false;
+}
+function elegirColorLector(color){
+  const p = lectorProd; lectorProd = null; $("#lector-elegir").hidden = true;
+  if (p && color) { sumarLinea(p, color, 1); msgLector(`${p.nombre} agregado.`); } else msgLector("Apunta al código de barras.");
+}
+async function leerFoto(e){
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  msgLector("Leyendo la foto…");
+  try { await cargarLib(); ultimaLectura = {t:"", ms:0}; alLeer(await nuevoLector().scanFile(f, false)); }
+  catch (err) { msgLector("No encontré un código en la foto. Acércate, con buena luz, e intenta de nuevo."); }
+}
+
+/* ---------- factura comercial (ventana + impresión) ---------- */
+function facturaHTML(p){
+  const d = new Date(p.enviado || Date.now()), ls = p.lineas || [];
+  const relleno = Math.max(0, 10 - ls.length);
+  const c = config, sinCfg = !(c.nombre || c.direccion || c.telefono || c.redes || c.logo);
+  return `<div class="hoja">
+    <div class="top">
+      <div class="logo">${c.logo ? `<img src="${esc(c.logo)}" alt="Logo" onerror="this.replaceWith('LOGO')">` : "LOGO"}</div>
+      <div class="nombre-neg"><b>${esc(c.nombre || "Nombre del almacén")}</b>${c.direccion ? `<span>${esc(c.direccion)}</span>` : ""}${c.telefono ? `<span>Tel. ${esc(c.telefono)}</span>` : ""}</div>
+      <div class="caja-nro"><div class="t">FACTURA N°</div><div class="n">${esc(p.id)}</div>
+        <div class="fecha"><div><small>DD</small><b>${dos(d.getDate())}</b></div><div><small>MM</small><b>${dos(d.getMonth() + 1)}</b></div><div><small>AAAA</small><b>${d.getFullYear()}</b></div></div></div>
+    </div>
+    <div class="cliente">
+      <div class="campo ancho"><small>Nombre:</small><span>${esc(p.cliente)}</span></div>
+    </div>
+    <table class="det">
+      <tr><th class="c">Cantidad</th><th>Descripción</th><th class="m">Unidad</th><th class="m">Total</th></tr>
+      ${ls.map(l => `<tr><td class="c">${esc(l.cantidad)}</td><td>${esc(l.nombre)}</td><td class="m">${fmt(l.precio)}</td><td class="m">${fmt(l.precio * l.cantidad)}</td></tr>`).join("")}
+      ${"<tr><td class='c'></td><td></td><td class='m'></td><td class='m'></td></tr>".repeat(relleno)}
+    </table>
+    <div class="total-g"><div><span>TOTAL GENERAL</span><span>${fmt(totalDe(ls))}</span></div></div>
+    <div class="pie">${c.direccion || c.telefono ? `<span>${esc(c.direccion)}${c.direccion && c.telefono ? " · " : ""}${c.telefono ? "Tel. " + esc(c.telefono) : ""}</span>` : ""}${c.redes ? `<span>${esc(c.redes)}</span>` : ""}
+      ${sinCfg ? `<span class="aviso-cfg no-imprimir">Escribe los datos del almacén en la pestaña Config de la hoja de cálculo (filas 2 a 6, columna B).</span>` : ""}</div>
+  </div>`;
+}
+function pintarModal(){
+  if (!modalId) return;
+  const p = enviados.find(x => x.id === modalId) || pagadosHoy.find(x => x.id === modalId);
+  if (!p) { cerrarModal(); return; }
+  $("#hoja-factura").innerHTML = facturaHTML(p);
+}
+function abrirModal(id){
+  modalId = id; $("#modal").hidden = false; pintarModal();
+  api("obtenerConfig").then(c => { if (c) { config = c; pintarModal(); } }, () => {});
+}
+function cerrarModal(){ modalId = ""; $("#modal").hidden = true; $("#hoja-factura").innerHTML = ""; }
+
+/* ---------- eventos ---------- */
+$("#cliente").value = borrador.cliente || "";
+$("#vendedor").addEventListener("input", e => { if (e.target.value.trim()) lsSet("vendedor", e.target.value.trim()); pintarVender(); pintarMios(); });
+$("#cliente").addEventListener("input", e => { borrador.cliente = e.target.value; guardarBorrador(); pintarVender(); });
+$("#btn-escanear").addEventListener("click", abrirLector);
+$("#lector-cerrar").addEventListener("click", cerrarLector);
+$("#lector-foto").addEventListener("change", leerFoto);
+$("#modal-cerrar").addEventListener("click", cerrarModal);
+$("#btn-imprimir").addEventListener("click", () => { try { window.print(); } catch (e) { toast("No se pudo abrir la impresión en este navegador."); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#lector").hidden) cerrarLector(); else if (!$("#modal").hidden) cerrarModal(); } });
+$("#codigo").addEventListener("input", () => { $("#aviso-add").textContent = ""; pintarSug(); });
+// Lector láser USB: escribe el código y pulsa Enter. Si el producto ya está en la factura suma 1; si no, pasa a Cant. para elegir el ticket.
+$("#codigo").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const p = productoLeido($("#codigo").value), ya = p && lineaDe(p.codigo);
+  if (ya) { ya.cantidad++; guardarBorrador(); pintarVender(); $("#codigo").value = ""; $("#aviso-add").textContent = ""; pintarSug(); pitido(true); $("#codigo").focus(); return; }
+  $("#cant").focus(); $("#cant").select();
+});
+$("#btn-enviar").addEventListener("click", enviar);
+$("#btn-prod").addEventListener("click", guardarProducto);
+$("#btn-clave").addEventListener("click", entrarProductos);
+$("#clave").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); entrarProductos(); } });
+$("#btn-salir").addEventListener("click", () => { claveProd = ""; pintarCandado(); });
+$("#btn-bulk").addEventListener("click", cargarLista);
+document.addEventListener("change", e => {
+  if (e.target.dataset && e.target.dataset.metodo) { metodoSel[e.target.dataset.metodo] = e.target.value; return; }
+  const i = e.target.dataset ? e.target.dataset.precio : undefined;
+  if (i === undefined) return;
+  const v = precioDe(e.target.value);
+  if (v > 0) borrador.lineas[+i].precio = v; else toast("El valor debe ser un número mayor que cero.");
+  guardarBorrador(); pintarVender();
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const d = b.dataset;
+  if (d.vista) ir(d.vista);
+  else if (d.add) agregarDesdeCampo(d.add);
+  else if (d.cod) { $("#codigo").value = d.cod; $("#aviso-add").textContent = ""; pintarSug(); $("#cant").focus(); $("#cant").select(); }
+  else if (d.mas !== undefined) { borrador.lineas[+d.mas].cantidad++; guardarBorrador(); pintarVender(); foco(); }
+  else if (d.menos !== undefined) { const l = borrador.lineas[+d.menos]; if (l.cantidad > 1) l.cantidad--; else borrador.lineas.splice(+d.menos, 1); guardarBorrador(); pintarVender(); foco(); }
+  else if (d.quitar !== undefined) { borrador.lineas.splice(+d.quitar, 1); guardarBorrador(); pintarVender(); foco(); }
+  else if (d.lcolor !== undefined) elegirColorLector(d.lcolor);
+  else if (d.ver) abrirModal(d.ver);
+  else if (d.editarf) { editId = editId === d.editarf ? "" : d.editarf; pintarCaja(true); }
+  else if (d.cop) editarLinea(d.cid, +d.ci, d.cop);
+  else if (d.cobrar) confirmar(b, () => { const m = metodoSel[d.cobrar] || METODOS[0];
+    encolar(() => api("cobrar", d.cobrar, m)).then(x => { delete metodoSel[d.cobrar]; if (editId === d.cobrar) editId = ""; aplicar(x); toast("Factura cobrada (" + m + ")."); }, () => { falla(); refrescar(); }); });
+  else if (d.anular) confirmar(b, () => encolar(() => api("anular", d.anular)).then(x => { if (editId === d.anular) editId = ""; aplicar(x); toast("Factura anulada."); }, () => { falla(); refrescar(); }));
+  else if (d.editar) { const p = productos.get(norm(d.editar)); if (p) { $("#p-cod").value = p.codigo; $("#p-nom").value = p.nombre; $("#p-pre").value = p.precio; $("#p-nom").focus(); } }
+  else if (d.borrar) confirmar(b, () => api("borrarProducto", d.borrar, claveProd).then(x => { aplicarProductos(x); toast("Producto borrado."); }, fallaProd));
+});
+
+/* ---------- arranque ---------- */
+$("#acc-ok").addEventListener("click", entrarAcceso);
+$("#acc-clave").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); entrarAcceso(); } });
+ir("vender"); pintarVender(); pintarCaja(true); pintarMios(); pintarProductos();
+if (!acceso) pedirAcceso(); else { traerProductos(); refrescar(); }
+if (acceso) api("obtenerConfig").then(c => { if (c) config = c; }, () => {});
+// Refresco silencioso cada 10 s (facturas siempre; productos en Productos cada ciclo y en las demás cada 30 s).
+// Se pausa con la pantalla oculta y se pone al día apenas vuelve a verse. Si nada cambió, no se repinta.
+let vuelta = 0;
+setInterval(() => {
+  if (document.visibilityState !== "visible") return;
+  vuelta++;
+  refrescar();
+  if (vista === "productos" || vuelta % 3 === 0) traerProductos();
+}, 10000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !puerta) { refrescar(); traerProductos(); } });
+</script>
+</body>
+</html>
