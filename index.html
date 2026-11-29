@@ -216,6 +216,14 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);bo
 #v-vender .tickets button{font-size:20px;padding:8px 6px;border-width:2px;gap:0}
 #v-vender .tickets small{font-size:10px}
 .foto-btn{display:block;text-align:center;font-weight:700;font-size:17px;text-transform:none;letter-spacing:0;color:var(--accent-ink);background:var(--accent);border-radius:8px;padding:14px;cursor:pointer}
+#lineas .items td,#lineas .items th{padding:6px 5px 6px 0}
+#lineas .items td.num,#lineas .items th.num{padding-left:4px}
+#lineas .items td.prodn{min-width:70px}
+#lineas .precio-ed{width:84px}
+#lineas .qty{gap:4px}
+#lineas .qty button{padding:2px 8px}
+#lineas .chip{padding:1px 6px}
+#lineas .peligro{padding:6px 8px !important}
 </style>
 </head>
 <body>
@@ -524,9 +532,6 @@ function tarjeta(p, estado, cuando, botones, editando){
       <div class="dato"><small>Vendedor</small><b>${esc(p.vendedor)}</b></div>
       <div class="dato"><small>Cliente</small><b>${esc(p.cliente)}</b></div>
     </div>
-    <div class="encab dos">
-      <div class="dato"><small>Método de pago</small><b>${vacio(p.metodo)}</b></div>
-    </div>
     <div class="scroll"><table class="items">
       <tr><th>Ticket</th><th>Código</th><th>Producto</th><th class="num">Cant.</th><th class="num">Valor</th><th class="num">Subtotal</th>${editando ? "<th></th>" : ""}</tr>
       ${ls.map(({l, i}) => `<tr><td><span class="chip ${colorDe(l)}">${colorDe(l) === "amarillo" ? "Amarillo" : "Blanco"}</span></td><td>${esc(l.codigo)}</td><td class="prodn">${esc(l.nombre)}</td><td class="num">${cant(l, i)}</td><td class="num">${fmt(l.precio)}${conLista(l)}</td><td class="num">${fmt(l.precio * l.cantidad)}</td>${editando ? `<td class="num"><button type="button" class="peligro" data-cop="quitar" data-cid="${esc(p.id)}" data-ci="${i}" style="padding:4px 8px">Quitar</button></td>` : ""}</tr>`).join("")}
@@ -548,10 +553,9 @@ function pintarCaja(forzar){
   if (document.querySelector("#caja-pend .armado")) return;              // espera el segundo toque; se repinta en el siguiente ciclo
   huellaCaja = huella;
   $("#caja-pend").innerHTML = enviados.length ? enviados.map((p, i) => {
-    const m = metodoSel[p.id] || METODOS[0], edit = editId === p.id;
+    const edit = editId === p.id;
     return tarjeta(p, "Turno " + (i + 1), p.enviado,
       `<div class="acciones">
-        <label>Método de pago<select data-metodo="${esc(p.id)}" aria-label="Método de pago">${METODOS.map(x => `<option${x === m ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
         <button type="button" class="sec" data-editarf="${esc(p.id)}">${edit ? "Listo" : "Editar"}</button>
         ${botonVer(p.id)}
         <button type="button" data-cobrar="${esc(p.id)}">Cobrado</button>
@@ -796,7 +800,6 @@ $("#clave").addEventListener("keydown", e => { if (e.key === "Enter") { e.preven
 $("#btn-salir").addEventListener("click", () => { claveProd = ""; pintarCandado(); });
 $("#btn-bulk").addEventListener("click", cargarLista);
 document.addEventListener("change", e => {
-  if (e.target.dataset && e.target.dataset.metodo) { metodoSel[e.target.dataset.metodo] = e.target.value; return; }
   const i = e.target.dataset ? e.target.dataset.precio : undefined;
   if (i === undefined) return;
   const v = precioDe(e.target.value);
@@ -816,8 +819,8 @@ document.addEventListener("click", e => {
   else if (d.ver) abrirModal(d.ver);
   else if (d.editarf) { editId = editId === d.editarf ? "" : d.editarf; pintarCaja(true); }
   else if (d.cop) editarLinea(d.cid, +d.ci, d.cop);
-  else if (d.cobrar) confirmar(b, () => { const m = metodoSel[d.cobrar] || METODOS[0];
-    encolar(() => api("cobrar", d.cobrar, m)).then(x => { delete metodoSel[d.cobrar]; if (editId === d.cobrar) editId = ""; aplicar(x); toast("Factura cobrada (" + m + ")."); }, () => { falla(); refrescar(); }); });
+  else if (d.cobrar) confirmar(b, () => {
+    encolar(() => api("cobrar", d.cobrar)).then(x => { if (editId === d.cobrar) editId = ""; aplicar(x); toast("Factura cobrada."); }, () => { falla(); refrescar(); }); });
   else if (d.anular) confirmar(b, () => encolar(() => api("anular", d.anular)).then(x => { if (editId === d.anular) editId = ""; aplicar(x); toast("Factura anulada."); }, () => { falla(); refrescar(); }));
   else if (d.editar) { const p = productos.get(norm(d.editar)); if (p) { $("#p-cod").value = p.codigo; $("#p-nom").value = p.nombre; $("#p-pre").value = p.precio; $("#p-nom").focus(); } }
   else if (d.borrar) confirmar(b, () => api("borrarProducto", d.borrar, claveProd).then(x => { aplicarProductos(x); toast("Producto borrado."); }, fallaProd));
