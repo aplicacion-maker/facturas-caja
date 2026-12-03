@@ -224,6 +224,20 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);bo
 #lineas .qty button{padding:2px 8px}
 #lineas .chip{padding:1px 6px}
 #lineas .peligro{padding:6px 8px !important}
+
+/* historial */
+.modo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.modo button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.rapidos{display:flex;gap:8px;flex-wrap:wrap}
+.rapidos button{flex:1 1 0;padding:9px 8px;font-size:14px}
+.hlista{display:flex;flex-direction:column;gap:8px}
+.hfila{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.hfila .h1{display:flex;flex-direction:column;gap:2px;min-width:0}
+.hfila .h1 b{font-size:17px;overflow-wrap:anywhere}
+.hfila .h1 small{font-size:12px;font-weight:500;color:var(--muted)}
+.hfila .h2{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:0 0 auto}
+.hfila .h2 b{font-family:var(--display);font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.resumen.cuatro{grid-template-columns:1fr 1fr}
 </style>
 </head>
 <body>
@@ -272,6 +286,41 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);bo
       <div><small><span class="chip blanco">Blanco</span></small><b id="r-bla">$0</b></div>
     </div>
     <div id="caja-pag" class="rejilla"></div>
+  </section>
+
+  <section id="v-historial" hidden>
+    <h2>Historial</h2>
+    <div class="bloque">
+      <div class="modo">
+        <button type="button" class="sec" data-hmodo="mias" aria-pressed="true">Mis facturas</button>
+        <button type="button" class="sec" data-hmodo="todas" aria-pressed="false">Todas (caja)</button>
+      </div>
+      <div id="h-clave" class="bloque" hidden>
+        <p class="guia">Ver todas las facturas es solo para caja o el administrador.</p>
+        <label>Clave de administrador<input id="h-clave-in" type="password" inputmode="numeric" autocomplete="off"></label>
+        <button type="button" id="btn-hclave">Ver todas</button>
+      </div>
+      <div class="fila">
+        <label>Desde<input type="date" id="h-desde"></label>
+        <label>Hasta<input type="date" id="h-hasta"></label>
+      </div>
+      <div class="rapidos">
+        <button type="button" class="sec" data-hrango="hoy">Hoy</button>
+        <button type="button" class="sec" data-hrango="ayer">Ayer</button>
+        <button type="button" class="sec" data-hrango="7">7 días</button>
+        <button type="button" class="sec" data-hrango="mes">Este mes</button>
+      </div>
+      <label>Buscar<input id="h-buscar" autocomplete="off" placeholder="Número, cliente, vendedor o producto"></label>
+      <p class="aviso" id="h-aviso" role="status"></p>
+    </div>
+    <div class="resumen cuatro" id="h-resumen" hidden>
+      <div><small>Facturas cobradas</small><b id="h-n">0</b></div>
+      <div><small>Total cobrado</small><b id="h-total">$0</b></div>
+      <div><small><span class="chip amarillo">Amarillo · Remisión</span></small><b id="h-ama">$0</b></div>
+      <div><small><span class="chip blanco">Blanco</span></small><b id="h-bla">$0</b></div>
+    </div>
+    <div id="h-lista" class="hlista"></div>
+    <button type="button" class="sec" id="h-mas" hidden>Ver más</button>
   </section>
 
   <section id="v-productos" hidden>
@@ -339,6 +388,7 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);bo
   <button type="button" data-vista="vender">Factura</button>
   <button type="button" data-vista="pedidos">Mis pedidos</button>
   <button type="button" data-vista="caja">Caja <span class="cuenta" id="n-caja" hidden>0</span></button>
+  <button type="button" data-vista="historial">Historial</button>
   <button type="button" data-vista="productos">Productos</button>
 </nav>
 <div id="toast" role="status"></div>
@@ -419,7 +469,7 @@ function confirmar(btn, accion){
 }
 
 /* ---------- navegación ---------- */
-const VISTAS = ["vender","pedidos","caja","productos"];
+const VISTAS = ["vender","pedidos","caja","historial","productos"];
 const foco = () => { try { $("#codigo").focus({preventScroll:true}); } catch (e) {} };
 function ir(v){
   vista = VISTAS.includes(v) ? v : "vender";
@@ -429,6 +479,7 @@ function ir(v){
   if (vista === "vender") foco();
   if (vista !== "caja") editId = "";
   if (vista === "caja" || vista === "pedidos") refrescar();
+  if (vista === "historial") entrarHistorial();
   if (vista === "productos") traerProductos(); else claveProd = "";   // al salir de Productos se vuelve a bloquear
   pintarCandado();
 }
@@ -584,6 +635,74 @@ function pintarMios(){
     a.map(p => tarjeta(p, "En caja", p.enviado)).join("") +
     b.map(p => tarjeta(p, "Cobrado", p.pagado)).join("") + `</div>`
     : `<p class="vacio">Hoy no has enviado facturas a caja.</p>`;
+}
+
+/* ---------- historial (solo lectura) ---------- */
+let hist = {facturas:[], truncado:false}, hModo = "mias", claveHist = "", hMostrar = 50, hSeq = 0;
+const isoDia = d => d.getFullYear() + "-" + dos(d.getMonth() + 1) + "-" + dos(d.getDate());
+const fechaCorta = ms => ms ? new Date(ms).toLocaleDateString("es-CO") : "";
+const avisoH = t => { $("#h-aviso").textContent = t || ""; };
+function rangoHistorial(r){
+  const hoy = new Date(), d = new Date(hoy);
+  if (r === "ayer") { d.setDate(d.getDate() - 1); $("#h-desde").value = $("#h-hasta").value = isoDia(d); }
+  else if (r === "7") { d.setDate(d.getDate() - 6); $("#h-desde").value = isoDia(d); $("#h-hasta").value = isoDia(hoy); }
+  else if (r === "mes") { $("#h-desde").value = isoDia(new Date(hoy.getFullYear(), hoy.getMonth(), 1)); $("#h-hasta").value = isoDia(hoy); }
+  else { $("#h-desde").value = $("#h-hasta").value = isoDia(hoy); }
+}
+function modoHistorial(m){
+  hModo = m;
+  document.querySelectorAll("[data-hmodo]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hmodo === m)));
+  hist = {facturas:[], truncado:false}; hMostrar = 50;
+  pintarHistorial();
+  cargarHistorial();
+}
+function entrarHistorial(){
+  if (!$("#h-desde").value) rangoHistorial("7");
+  cargarHistorial();
+}
+async function cargarHistorial(){
+  const desde = $("#h-desde").value, hasta = $("#h-hasta").value;
+  $("#h-clave").hidden = true;
+  if (!desde || !hasta) { avisoH("Elige la fecha inicial y la final."); return; }
+  if (desde > hasta) { avisoH("La fecha final es anterior a la inicial."); return; }
+  const yo = ($("#vendedor").value || lsGet("vendedor") || "").trim();
+  if (hModo === "mias" && !yo) { hist = {facturas:[], truncado:false}; pintarHistorial(); avisoH("Escribe tu nombre en la pestaña Factura para ver tus facturas."); return; }
+  if (hModo === "todas" && !claveHist) { hist = {facturas:[], truncado:false}; pintarHistorial(); $("#h-clave").hidden = false; avisoH(""); try { $("#h-clave-in").focus(); } catch (e) {} return; }
+  const mi = ++hSeq;
+  avisoH("Cargando…");
+  try {
+    const d = await api("obtenerHistorial", {desde, hasta, vendedor: hModo === "mias" ? yo : "", clave: claveHist});
+    if (mi !== hSeq) return;
+    hist = {facturas: (d && d.facturas) || [], truncado: !!(d && d.truncado)}; hMostrar = 50;
+    avisoH(""); pintarHistorial();
+  } catch (e) {
+    if (mi !== hSeq) return;
+    const m = String(e && e.message);
+    if (m.includes("CLAVE")) { claveHist = ""; hist = {facturas:[], truncado:false}; pintarHistorial(); $("#h-clave").hidden = false; avisoH("Clave incorrecta."); }
+    else if (m.includes("BLOQUEO")) avisoH("Demasiados intentos fallidos. Espera 10 minutos.");
+    else if (m.includes("ACCESO")) avisoH("");
+    else avisoH(m.includes("rango") || m.includes("fecha") || m.includes("Fecha") ? m : "No se pudo cargar el historial. Revisa la conexión e intenta de nuevo.");
+  }
+}
+function pintarHistorial(){
+  const q = norm($("#h-buscar").value);
+  const lista = hist.facturas.filter(p => !q || norm([p.id, p.numero, p.cliente, p.vendedor, (p.lineas || []).map(l => l.nombre + " " + l.codigo).join(" ")].join(" ")).includes(q));
+  const cobradas = lista.filter(p => p.estado === "cobrado");
+  const ls = cobradas.flatMap(p => p.lineas || []);
+  $("#h-resumen").hidden = !hist.facturas.length;
+  $("#h-n").textContent = cobradas.length;
+  $("#h-total").textContent = fmt(totalDe(ls));
+  $("#h-ama").textContent = fmt(sumaColor(ls, "amarillo"));
+  $("#h-bla").textContent = fmt(sumaColor(ls, "blanco"));
+  const estado = p => p.estado === "cobrado" ? `<span class="pill verde">Cobrada</span>` : p.estado === "anulado" ? `<span class="pill rojo">Anulada</span>` : `<span class="pill gris">En caja</span>`;
+  const ver = lista.slice(0, hMostrar);
+  $("#h-lista").innerHTML = ver.length ? ver.map(p => `<button type="button" class="hfila" data-ver="${esc(p.id)}">
+      <span class="h1"><b>${esc(p.cliente)}</b><small>${esc(p.id)} · ${fechaCorta(p.enviado)} ${hora(p.enviado)}${hModo === "todas" ? " · " + esc(p.vendedor) : ""}</small></span>
+      <span class="h2"><b>${fmt(totalDe(p.lineas || []))}</b>${estado(p)}</span></button>`).join("")
+    : (hist.facturas.length ? `<p class="vacio">Ninguna factura coincide con la búsqueda.</p>` : `<p class="vacio">No hay facturas en estas fechas.</p>`);
+  $("#h-mas").hidden = lista.length <= hMostrar;
+  if (hist.truncado) avisoH("Se muestran las 500 facturas más recientes del rango. Acota las fechas para ver el resto.");
+  else if ($("#h-aviso").textContent.startsWith("Se muestran")) avisoH("");
 }
 
 /* ---------- productos (protegidos con clave) ---------- */
@@ -749,6 +868,7 @@ function facturaHTML(p){
       <div class="caja-nro"><div class="t">FACTURA N°</div><div class="n">${esc(p.id)}</div>
         <div class="fecha"><div><small>DD</small><b>${dos(d.getDate())}</b></div><div><small>MM</small><b>${dos(d.getMonth() + 1)}</b></div><div><small>AAAA</small><b>${d.getFullYear()}</b></div></div></div>
     </div>
+    ${p.estado === "anulado" ? `<div style="text-align:center;font-weight:700;letter-spacing:.12em;color:#b00020;border:2px solid #b00020;padding:4px;margin:6px 0">FACTURA ANULADA</div>` : ""}
     <div class="cliente">
       <div class="campo ancho"><small>Nombre:</small><span>${esc(p.cliente)}</span></div>
     </div>
@@ -764,7 +884,7 @@ function facturaHTML(p){
 }
 function pintarModal(){
   if (!modalId) return;
-  const p = enviados.find(x => x.id === modalId) || pagadosHoy.find(x => x.id === modalId);
+  const p = enviados.find(x => x.id === modalId) || pagadosHoy.find(x => x.id === modalId) || hist.facturas.find(x => x.id === modalId);
   if (!p) { cerrarModal(); return; }
   $("#hoja-factura").innerHTML = facturaHTML(p);
 }
@@ -799,6 +919,12 @@ $("#btn-clave").addEventListener("click", entrarProductos);
 $("#clave").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); entrarProductos(); } });
 $("#btn-salir").addEventListener("click", () => { claveProd = ""; pintarCandado(); });
 $("#btn-bulk").addEventListener("click", cargarLista);
+$("#h-desde").addEventListener("change", cargarHistorial);
+$("#h-hasta").addEventListener("change", cargarHistorial);
+$("#h-buscar").addEventListener("input", () => { hMostrar = 50; pintarHistorial(); });
+$("#h-mas").addEventListener("click", () => { hMostrar += 50; pintarHistorial(); });
+$("#btn-hclave").addEventListener("click", () => { const c = $("#h-clave-in").value.trim(); if (!c) { avisoH("Escribe la clave."); return; } claveHist = c; $("#h-clave-in").value = ""; cargarHistorial(); });
+$("#h-clave-in").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#btn-hclave").click(); } });
 document.addEventListener("change", e => {
   const i = e.target.dataset ? e.target.dataset.precio : undefined;
   if (i === undefined) return;
@@ -810,6 +936,8 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
   if (d.vista) ir(d.vista);
+  else if (d.hmodo) modoHistorial(d.hmodo);
+  else if (d.hrango) { rangoHistorial(d.hrango); cargarHistorial(); }
   else if (d.add) agregarDesdeCampo(d.add);
   else if (d.cod) { $("#codigo").value = d.cod; $("#aviso-add").textContent = ""; pintarSug(); $("#cant").focus(); $("#cant").select(); }
   else if (d.mas !== undefined) { borrador.lineas[+d.mas].cantidad++; guardarBorrador(); pintarVender(); foco(); }
