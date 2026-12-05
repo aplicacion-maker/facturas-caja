@@ -500,7 +500,7 @@ function pintarVender(){
   $("#lineas").innerHTML = (ls.length ? `<div class="scroll"><table class="items">
       <tr><th>Ticket</th><th>Código</th><th>Producto</th><th>Cant.</th><th class="num">Valor</th><th class="num">Subtotal</th><th></th></tr>
       ${ls.map((l, i) => `<tr><td><span class="chip ${colorDe(l)}">${colorDe(l) === "amarillo" ? "Amarillo" : "Blanco"}</span></td><td>${esc(l.codigo)}</td><td class="prodn">${esc(l.nombre)}</td>
-        <td><div class="qty"><button type="button" class="sec" data-menos="${i}" aria-label="Quitar uno">−</button><span>${l.cantidad}</span><button type="button" class="sec" data-mas="${i}" aria-label="Agregar uno">+</button></div></td>
+        <td><div class="qty"><button type="button" class="sec" data-menos="${i}" aria-label="Quitar uno"${l.cantidad <= 1 ? " disabled" : ""}>−</button><span>${l.cantidad}</span><button type="button" class="sec" data-mas="${i}" aria-label="Agregar uno">+</button></div></td>
         <td class="num"><input class="precio-ed" data-precio="${i}" inputmode="numeric" value="${esc(l.precio)}" aria-label="Valor de ${esc(l.nombre)}">${conLista(l)}</td><td class="num">${fmt(l.precio * l.cantidad)}</td>
         <td class="num"><button type="button" class="peligro" data-quitar="${i}" style="padding:6px 10px">Quitar</button></td></tr>`).join("")}
     </table></div>` : `<p class="vacio" style="border:0;padding:8px">Aún no hay productos en este pedido.</p>`) + `
@@ -591,7 +591,7 @@ function tarjeta(p, estado, cuando, botones, editando){
   // Se conserva la posición original de cada línea para poder editarla.
   const ls = (p.lineas || []).map((l, i) => ({l, i})).sort((x, y) => colorDe(x.l).localeCompare(colorDe(y.l)) || x.i - y.i);
   const cant = (l, i) => editando
-    ? `<span class="edit-qty"><button type="button" class="sec" data-cop="menos" data-cid="${esc(p.id)}" data-ci="${i}" aria-label="Quitar uno">−</button><b>${esc(l.cantidad)}</b><button type="button" class="sec" data-cop="mas" data-cid="${esc(p.id)}" data-ci="${i}" aria-label="Agregar uno">+</button></span>`
+    ? `<span class="edit-qty"><button type="button" class="sec" data-cop="menos" data-cid="${esc(p.id)}" data-ci="${i}" aria-label="Quitar uno"${l.cantidad <= 1 ? " disabled" : ""}>−</button><b>${esc(l.cantidad)}</b><button type="button" class="sec" data-cop="mas" data-cid="${esc(p.id)}" data-ci="${i}" aria-label="Agregar uno">+</button></span>`
     : esc(l.cantidad);
   return `<article class="pedido">
     <div class="encab">
@@ -635,7 +635,8 @@ function pintarCaja(forzar){
 function editarLinea(id, i, op){
   const p = enviados.find(x => x.id === id), l = p && p.lineas[i];
   if (!l) return;
-  const quita = op === "quitar" || (op === "menos" && l.cantidad <= 1);
+  if (op === "menos" && l.cantidad <= 1) return;       // el − nunca quita el producto: para eso está «Quitar»
+  const quita = op === "quitar";
   if (quita && p.lineas.length === 1) return toast("Una factura necesita al menos un producto. Usa Anular si ya no va.");
   if (op === "mas") l.cantidad++; else if (quita) p.lineas.splice(i, 1); else l.cantidad--;
   p.total = totalDe(p.lineas);
@@ -1134,7 +1135,7 @@ document.addEventListener("click", e => {
   else if (d.add) agregarDesdeCampo(d.add);
   else if (d.cod) { $("#codigo").value = d.cod; $("#aviso-add").textContent = ""; pintarSug(); $("#cant").focus(); $("#cant").select(); }
   else if (d.mas !== undefined) { borrador.lineas[+d.mas].cantidad++; guardarBorrador(); pintarVender(); foco(); }
-  else if (d.menos !== undefined) { const l = borrador.lineas[+d.menos]; if (l.cantidad > 1) l.cantidad--; else borrador.lineas.splice(+d.menos, 1); guardarBorrador(); pintarVender(); foco(); }
+  else if (d.menos !== undefined) { const l = borrador.lineas[+d.menos]; if (l && l.cantidad > 1) l.cantidad--; guardarBorrador(); pintarVender(); foco(); }
   else if (d.quitar !== undefined) { borrador.lineas.splice(+d.quitar, 1); guardarBorrador(); pintarVender(); foco(); }
   else if (d.lcolor !== undefined) elegirColorLector(d.lcolor);
   else if (d.ver) abrirModal(d.ver);
