@@ -338,6 +338,8 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);bo
     </div>
     <label>Nombre<input id="p-nom" autocomplete="off"></label>
     <button type="button" id="btn-prod">Guardar producto</button>
+    <label>Buscar producto<input id="p-buscar" autocomplete="off" placeholder="Código o nombre"></label>
+    <p class="aviso" id="p-total" role="status"></p>
     <ul id="lista-prod"></ul>
     <h2>Cargar muchos desde Excel</h2>
     <label>Pega filas con código, nombre y precio (una por línea)<textarea id="p-bulk" placeholder="1001	Arroz 500 g	2800"></textarea></label>
@@ -432,7 +434,7 @@ async function entrarAcceso(){
     acceso = c;
     if (await api("verificarAcceso")) {
       lsSet("acceso", c); puerta = false; $("#acceso").hidden = true; $("#acc-clave").value = ""; $("#acc-msg").textContent = "";
-      refrescar(); traerProductos(); api("obtenerConfig").then(x => { if (x) config = x; }, () => {}); foco();
+      refrescar(); iniciarCatalogo(); api("obtenerConfig").then(x => { if (x) config = x; }, () => {}); foco();
     } else { acceso = previa; $("#acc-msg").textContent = "Clave incorrecta."; }
   } catch (e) {
     acceso = previa;
@@ -505,14 +507,22 @@ function pintarVender(){
   $("#btn-enviar").disabled = enviando || !$("#vendedor").value.trim();
   $("#btn-enviar").textContent = enviando ? "Enviando…" : "Enviar a Caja";
 }
-function coincidencias(q){
+// Busca en el catálogo completo (puede tener decenas de miles de productos): primero el código exacto, luego los que
+// empiezan por el texto y al final los que lo tienen en el nombre. Se detiene al juntar 'max' resultados.
+function buscar(q, max){
   const n = norm(q); if (!n) return [];
-  const todos = [...productos.values()];
-  const exacto = todos.filter(p => norm(p.codigo) === n);
-  const empieza = todos.filter(p => norm(p.codigo) !== n && norm(p.codigo).startsWith(n));
-  const nombre = todos.filter(p => !norm(p.codigo).startsWith(n) && norm(p.nombre).includes(n));
-  return [...exacto, ...empieza, ...nombre].slice(0, 6);
+  const r = [], ex = productos.get(n);
+  if (ex) r.push(ex);
+  const nom = [];
+  for (const p of productos.values()) {
+    if (p === ex) continue;
+    if (p._c.startsWith(n)) { if (r.length < max) r.push(p); }
+    else if (nom.length < max && p._m.includes(n)) nom.push(p);
+    if (r.length >= max && nom.length >= max) break;
+  }
+  return [...r, ...nom].slice(0, max);
 }
+const coincidencias = q => buscar(q, 6);
 function pintarSug(){
   const lista = coincidencias($("#codigo").value);
   const exacto = productos.get(norm($("#codigo").value));
@@ -534,7 +544,7 @@ function productoLeido(t){
 }
 function agregar(cod, color){
   const p = productos.get(norm(cod));
-  if (!p) { $("#aviso-add").textContent = productos.size ? `No existe un producto con el código "${cod}".` : "Aún no hay productos. Cárgalos en la pestaña Productos."; return; }
+  if (!p) { $("#aviso-add").textContent = productos.size ? `No existe un producto con el código "${cod}".` : catCargando ? "Descargando los productos… espera unos segundos e intenta de nuevo." : "Aún no hay productos. Cárgalos en la pestaña Productos."; return; }
   const cant = Math.max(1, parseInt($("#cant").value, 10) || 1);
   const lista = Number(p.precio) || 0, escrito = precioDe($("#valor").value);
   if ($("#valor").value.trim() && escrito <= 0) { $("#aviso-add").textContent = "El valor debe ser un número mayor que cero."; $("#valor").focus(); return; }
@@ -734,37 +744,90 @@ function precioDe(s){
   if (/^\d{1,3}([.,]\d{3})+$/.test(t)) t = t.replace(/[.,]/g, ""); else t = t.replace(",", ".");
   return Math.round(parseFloat(t) || 0);
 }
-let huellaProd = "";
-function aplicarProductos(lista){
-  const huella = JSON.stringify(lista || []);
-  if (huella === huellaProd) return;          // sin cambios: no se repinta
-  huellaProd = huella;
-  productos = new Map((lista || []).map(p => [norm(p.codigo), p]));
+/* Catálogo: con miles de productos cada dispositivo lo guarda (memoria + IndexedDB) y solo pregunta por la "versión".
+   Si cambió, baja el catálogo por páginas. Así buscar y escanear son instantáneos, sin pedir nada a Google. */
+let catVersion = "", catBajado = 0, catCargando = false, catSync = null;
+const CAT_REFRESCO = 6 * 3600 * 1000;       // cada 6 horas se vuelve a bajar completo, por seguridad
+const mkProd = f => ({codigo:String(f[0]), nombre:String(f[1]), precio:Number(f[2]) || 0, _c:norm(f[0]), _m:norm(f[1])});
+const idb = {
+  abrir(){ return new Promise((ok, no) => { try { const r = indexedDB.open("facturas-caja", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } }); },
+  leer(k){ return this.abrir().then(db => new Promise((ok, no) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); })); },
+  guardar(k, v){ return this.abrir().then(db => new Promise((ok, no) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => ok(); t.onerror = () => no(t.error); })); }
+};
+function ponerCatalogo(filas, v, t){
+  productos = new Map(filas.map(f => { const p = mkProd(f); return [p._c, p]; }));
+  catVersion = v || ""; catBajado = t || Date.now();
   pintarProductos(); pintarSug();
 }
-function traerProductos(){ if (puerta) return Promise.resolve(); return api("obtenerProductos").then(aplicarProductos, () => {}); }
+function guardarCatalogoLocal(){
+  if (!productos.size && !catVersion) return;
+  idb.guardar("cat", {v:catVersion, t:catBajado, filas:[...productos.values()].map(p => [p.codigo, p.nombre, p.precio])}).catch(() => {});
+}
+// Al abrir la app: muestra al instante el catálogo guardado en el dispositivo y luego revisa si hay cambios.
+function iniciarCatalogo(){
+  return idb.leer("cat").then(d => { if (d && Array.isArray(d.filas) && !productos.size) ponerCatalogo(d.filas, d.v, d.t); }).catch(() => {}).then(() => traerProductos());
+}
+function traerProductos(forzar){
+  if (puerta) return Promise.resolve();
+  if (catSync) return catSync;
+  catSync = (async () => {
+    try {
+      const v = await api("catalogoVersion");
+      if (!v || !v.v) return;
+      if (!forzar && v.v === catVersion && Date.now() - catBajado < CAT_REFRESCO) return;
+      catCargando = !productos.size; if (catCargando) pintarProductos();
+      const filas = [];
+      for (let d = 0; d < v.total; d += 5000) {
+        const pag = await api("catalogoPagina", d);
+        for (const f of pag) filas.push(f);
+        if (catCargando) est.textContent = `Descargando productos… ${filas.length} de ${v.total}`;
+      }
+      ponerCatalogo(filas, v.v, Date.now()); guardarCatalogoLocal();
+      est.textContent = "En línea · " + hora(Date.now());
+    } catch (e) {} finally { catCargando = false; catSync = null; }
+  })();
+  return catSync;
+}
+// Después de guardar o borrar un producto el servidor devuelve la nueva versión: se aplica el cambio aquí mismo, sin bajar todo.
+function aplicarCambio(r, guardados, borrados){
+  (guardados || []).forEach(f => { const p = mkProd(f); productos.set(p._c, p); });
+  (borrados || []).forEach(c => productos.delete(norm(c)));
+  if (r && r.v) catVersion = r.v;
+  guardarCatalogoLocal(); pintarProductos(); pintarSug();
+}
 function pintarProductos(){
-  if (document.querySelector("#lista-prod .armado")) { huellaProd = ""; return; }   // espera el segundo toque de Borrar
-  const lista = [...productos.values()].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "es", {numeric:true}));
+  if (document.querySelector("#lista-prod .armado")) return;       // espera el segundo toque de Borrar
+  const q = norm($("#p-buscar").value), total = productos.size;
+  $("#p-total").textContent = total ? total.toLocaleString("es-CO") + " productos." + (q ? "" : " Escribe un código o un nombre para buscar.") : (catCargando ? "Descargando productos…" : "Aún no hay productos.");
+  const lista = q ? buscar(q, 30) : [];
   $("#lista-prod").innerHTML = lista.length ? `<li class="prod-h"><span>Código</span><span>Producto</span><span class="num">Precio</span><span></span></li>` + lista.map(p => `<li class="prod h"><span class="cod">${esc(p.codigo)}</span><span class="nom">${esc(p.nombre)}</span><span class="num">${fmt(p.precio)}</span>
     <span class="fila" style="flex-wrap:nowrap;gap:6px;flex:0 0 auto"><button type="button" class="sec" data-editar="${esc(p.codigo)}" style="padding:6px 10px">Editar</button><button type="button" class="peligro" data-borrar="${esc(p.codigo)}" style="padding:6px 10px">Borrar</button></span></li>`).join("")
-    : `<li class="vacio">Aún no hay productos.</li>`;
+    : (q && total ? `<li class="vacio">Ningún producto coincide.</li>` : "");
 }
 async function guardarProducto(){
   const codigo = $("#p-cod").value.trim(), nombre = $("#p-nom").value.trim(), precio = precioDe($("#p-pre").value);
   if (!codigo || !nombre || !precio) return toast("Completa código, nombre y precio.");
   $("#btn-prod").disabled = true;
-  try { aplicarProductos(await api("guardarProducto", {codigo, nombre, precio}, claveProd)); $("#p-cod").value = $("#p-nom").value = $("#p-pre").value = ""; toast("Producto guardado."); } catch (e) { fallaProd(e); }
+  try {
+    const r = await api("guardarProducto", {codigo, nombre, precio}, claveProd);
+    aplicarCambio(r, [[codigo, nombre, precio]]);
+    $("#p-cod").value = $("#p-nom").value = $("#p-pre").value = ""; $("#p-buscar").value = codigo; pintarProductos(); toast("Producto guardado.");
+  } catch (e) { fallaProd(e); }
   $("#btn-prod").disabled = false;
 }
 async function cargarLista(){
   const filas = $("#p-bulk").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(l.includes("\t") ? "\t" : ";").map(x => x.trim()));
   const buenas = filas.filter(f => f.length >= 3 && f[0] && f[1] && precioDe(f[2]));
   if (!buenas.length) { $("#aviso-bulk").textContent = "No encontré filas válidas. Cada línea lleva código, nombre y precio separados por tabulación o punto y coma."; return; }
-  $("#btn-bulk").disabled = true; $("#aviso-bulk").textContent = `Cargando ${buenas.length} productos…`;
+  $("#btn-bulk").disabled = true;
   try {
-    aplicarProductos(await api("cargarProductos", buenas.map(f => ({codigo:f[0], nombre:f[1], precio:precioDe(f[2])})), claveProd));
+    const lote = 5000;
+    for (let i = 0; i < buenas.length; i += lote) {
+      $("#aviso-bulk").textContent = `Cargando productos… ${Math.min(i + lote, buenas.length)} de ${buenas.length}`;
+      await api("cargarProductos", buenas.slice(i, i + lote).map(f => ({codigo:f[0], nombre:f[1], precio:precioDe(f[2])})), claveProd);
+    }
     $("#aviso-bulk").textContent = `Listo: ${buenas.length} productos cargados` + (filas.length > buenas.length ? `, ${filas.length - buenas.length} filas omitidas por estar incompletas.` : "."); $("#p-bulk").value = "";
+    await traerProductos(true);
   } catch (e) { fallaProd(e); $("#aviso-bulk").textContent = "No se pudo cargar la lista. Intenta de nuevo."; }
   $("#btn-bulk").disabled = false;
 }
@@ -839,7 +902,7 @@ function alLeer(texto){
   ultimaLectura = {t:texto, ms:ahora};
   if (lectorProd) return;                                    // esperando que elijan el color
   const p = productoLeido(texto);
-  if (!p) { pitido(false); msgLector(`El código ${texto} no existe en Productos.`); return; }
+  if (!p) { pitido(false); msgLector(!productos.size && catCargando ? "Descargando los productos… espera unos segundos e intenta de nuevo." : `El código ${texto} no existe en Productos.`); return; }
   const ya = lineaDe(p.codigo);
   if (ya) { ya.cantidad++; guardarBorrador(); pintarVender(); pitido(true); msgLector(`${p.nombre}: ahora ${ya.cantidad}`); return; }
   pitido(true); lectorProd = p;
@@ -919,6 +982,7 @@ $("#btn-clave").addEventListener("click", entrarProductos);
 $("#clave").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); entrarProductos(); } });
 $("#btn-salir").addEventListener("click", () => { claveProd = ""; pintarCandado(); });
 $("#btn-bulk").addEventListener("click", cargarLista);
+$("#p-buscar").addEventListener("input", pintarProductos);
 $("#h-desde").addEventListener("change", cargarHistorial);
 $("#h-hasta").addEventListener("change", cargarHistorial);
 $("#h-buscar").addEventListener("input", () => { hMostrar = 50; pintarHistorial(); });
@@ -951,14 +1015,14 @@ document.addEventListener("click", e => {
     encolar(() => api("cobrar", d.cobrar)).then(x => { if (editId === d.cobrar) editId = ""; aplicar(x); toast("Factura cobrada."); }, () => { falla(); refrescar(); }); });
   else if (d.anular) confirmar(b, () => encolar(() => api("anular", d.anular)).then(x => { if (editId === d.anular) editId = ""; aplicar(x); toast("Factura anulada."); }, () => { falla(); refrescar(); }));
   else if (d.editar) { const p = productos.get(norm(d.editar)); if (p) { $("#p-cod").value = p.codigo; $("#p-nom").value = p.nombre; $("#p-pre").value = p.precio; $("#p-nom").focus(); } }
-  else if (d.borrar) confirmar(b, () => api("borrarProducto", d.borrar, claveProd).then(x => { aplicarProductos(x); toast("Producto borrado."); }, fallaProd));
+  else if (d.borrar) confirmar(b, () => api("borrarProducto", d.borrar, claveProd).then(x => { aplicarCambio(x, [], [d.borrar]); toast("Producto borrado."); }, fallaProd));
 });
 
 /* ---------- arranque ---------- */
 $("#acc-ok").addEventListener("click", entrarAcceso);
 $("#acc-clave").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); entrarAcceso(); } });
 ir("vender"); pintarVender(); pintarCaja(true); pintarMios(); pintarProductos();
-if (!acceso) pedirAcceso(); else { traerProductos(); refrescar(); }
+if (!acceso) pedirAcceso(); else { iniciarCatalogo(); refrescar(); }
 if (acceso) api("obtenerConfig").then(c => { if (c) config = c; }, () => {});
 // Refresco silencioso cada 10 s (facturas siempre; productos en Productos cada ciclo y en las demás cada 30 s).
 // Se pausa con la pantalla oculta y se pone al día apenas vuelve a verse. Si nada cambió, no se repinta.
