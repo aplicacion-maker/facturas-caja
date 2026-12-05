@@ -341,7 +341,13 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);bo
     <label>Buscar producto<input id="p-buscar" autocomplete="off" placeholder="Código o nombre"></label>
     <p class="aviso" id="p-total" role="status"></p>
     <ul id="lista-prod"></ul>
-    <h2>Cargar muchos desde Excel</h2>
+    <h2>Cargar desde un archivo</h2>
+    <p class="guia">Elige tu archivo de Excel (.xlsx) o CSV con tres columnas: código, nombre y precio.</p>
+    <label class="foto-btn">📂 Elegir archivo de productos
+      <input type="file" id="arch-prod" accept=".xlsx,.csv,.txt,.tsv" hidden></label>
+    <p class="aviso" id="aviso-arch" role="status"></p>
+    <button type="button" id="btn-arch" hidden>Cargar productos</button>
+    <h2>O pega las filas desde Excel</h2>
     <label>Pega filas con código, nombre y precio (una por línea)<textarea id="p-bulk" placeholder="1001	Arroz 500 g	2800"></textarea></label>
     <button type="button" class="sec" id="btn-bulk">Cargar lista</button>
     <p class="aviso" id="aviso-bulk" role="status"></p>
@@ -815,21 +821,142 @@ async function guardarProducto(){
   } catch (e) { fallaProd(e); }
   $("#btn-prod").disabled = false;
 }
-async function cargarLista(){
-  const filas = $("#p-bulk").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(l.includes("\t") ? "\t" : ";").map(x => x.trim()));
-  const buenas = filas.filter(f => f.length >= 3 && f[0] && f[1] && precioDe(f[2]));
-  if (!buenas.length) { $("#aviso-bulk").textContent = "No encontré filas válidas. Cada línea lleva código, nombre y precio separados por tabulación o punto y coma."; return; }
-  $("#btn-bulk").disabled = true;
+// Sube una lista de productos [código, nombre, precio] al servidor, en lotes de 5.000, y actualiza el catálogo.
+async function subirProductos(buenas, omitidas, aviso){
+  $("#btn-bulk").disabled = $("#btn-arch").disabled = true;
   try {
     const lote = 5000;
     for (let i = 0; i < buenas.length; i += lote) {
-      $("#aviso-bulk").textContent = `Cargando productos… ${Math.min(i + lote, buenas.length)} de ${buenas.length}`;
-      await api("cargarProductos", buenas.slice(i, i + lote).map(f => ({codigo:f[0], nombre:f[1], precio:precioDe(f[2])})), claveProd);
+      $(aviso).textContent = `Cargando productos… ${Math.min(i + lote, buenas.length)} de ${buenas.length}`;
+      await api("cargarProductos", buenas.slice(i, i + lote).map(f => ({codigo:f[0], nombre:f[1], precio:f[2]})), claveProd);
     }
-    $("#aviso-bulk").textContent = `Listo: ${buenas.length} productos cargados` + (filas.length > buenas.length ? `, ${filas.length - buenas.length} filas omitidas por estar incompletas.` : "."); $("#p-bulk").value = "";
+    $(aviso).textContent = "Actualizando la lista de productos…";
     await traerProductos(true);
-  } catch (e) { fallaProd(e); $("#aviso-bulk").textContent = "No se pudo cargar la lista. Intenta de nuevo."; }
-  $("#btn-bulk").disabled = false;
+    $(aviso).textContent = `Listo: ${buenas.length.toLocaleString("es-CO")} productos cargados` + (omitidas ? `, ${omitidas} filas omitidas por estar incompletas.` : ".");
+    return true;
+  } catch (e) { fallaProd(e); $(aviso).textContent = "No se pudo cargar la lista. Intenta de nuevo."; return false; }
+  finally { $("#btn-bulk").disabled = $("#btn-arch").disabled = false; }
+}
+// Convierte filas [código, nombre, precio] en productos válidos; quita la fila de títulos y cuenta las incompletas.
+function filasAProductos(filas){
+  filas = filas.filter(f => f.some(x => String(x == null ? "" : x).trim()));
+  if (filas.length && /^c[oó]digo$/i.test(String(filas[0][0] == null ? "" : filas[0][0]).trim())) filas = filas.slice(1);
+  const buenas = filas.filter(f => String(f[0] == null ? "" : f[0]).trim() && String(f[1] == null ? "" : f[1]).trim() && precioDe(f[2] == null ? "" : f[2]) > 0)
+    .map(f => [String(f[0]).trim(), String(f[1]).trim(), precioDe(f[2])]);
+  return {buenas, omitidas: filas.length - buenas.length};
+}
+async function cargarLista(){
+  const filas = $("#p-bulk").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(l.includes("\t") ? "\t" : ";").map(x => x.trim()));
+  const r = filasAProductos(filas);
+  if (!r.buenas.length) { $("#aviso-bulk").textContent = "No encontré filas válidas. Cada línea lleva código, nombre y precio separados por tabulación o punto y coma."; return; }
+  if (await subirProductos(r.buenas, r.omitidas, "#aviso-bulk")) $("#p-bulk").value = "";
+}
+
+/* ---------- leer el archivo de productos (.xlsx, .csv) sin librerías ---------- */
+async function inflar(datos){
+  const ds = new DecompressionStream("deflate-raw"), w = ds.writable.getWriter();
+  w.write(datos); w.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+async function zipLeer(buf){
+  const u = new Uint8Array(buf), dv = new DataView(buf), td = new TextDecoder();
+  let e = -1;
+  for (let i = u.length - 22; i >= Math.max(0, u.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error("zip");
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  const entradas = {};
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error("zip");
+    const met = dv.getUint16(p + 10, true), tam = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    entradas[td.decode(u.subarray(p + 46, p + 46 + nl))] = {met, tam, off};
+    p += 46 + nl + el + cl;
+  }
+  return {u, dv, entradas};
+}
+async function zipTexto(z, nombre){
+  const en = z.entradas[nombre]; if (!en) return null;
+  const ini = en.off + 30 + z.dv.getUint16(en.off + 26, true) + z.dv.getUint16(en.off + 28, true);
+  const datos = z.u.subarray(ini, ini + en.tam);
+  return new TextDecoder().decode(en.met === 0 ? datos : await inflar(datos));
+}
+const xmlTxt = t => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+  .replace(/&#(\d+);/g, (m, c) => String.fromCharCode(+c)).replace(/&#x([0-9a-f]+);/gi, (m, c) => String.fromCharCode(parseInt(c, 16))).replace(/&amp;/g, "&");
+const xmlTextos = x => [...x.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(t => xmlTxt(t[1])).join("");
+function xlsxFilas(xml, textos){
+  const col = ref => { let n = 0; for (const ch of /^[A-Z]+/.exec(ref)[0]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const filas = [];
+  for (const r of xml.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    const fila = [];
+    if (r[1]) for (const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const at = c[1], ref = /\br="([A-Z]+)\d+"/.exec(at), tipo = (/\bt="(\w+)"/.exec(at) || [])[1], cuerpo = c[2] || "", v = /<v>([\s\S]*?)<\/v>/.exec(cuerpo);
+      let val = "";
+      if (tipo === "s") val = v ? (textos[+v[1]] ?? "") : "";
+      else if (tipo === "inlineStr") val = xmlTextos(cuerpo);
+      else if (v) val = tipo === "str" ? xmlTxt(v[1]) : (/e/i.test(v[1]) && isFinite(Number(v[1])) ? String(Number(v[1])) : v[1]);
+      fila[ref ? col(ref[1]) : fila.length] = val;
+    }
+    filas.push(Array.from(fila, x => x == null ? "" : String(x)));
+  }
+  return filas;
+}
+async function leerXlsx(buf){
+  const z = await zipLeer(buf), wb = await zipTexto(z, "xl/workbook.xml");
+  if (!wb) throw new Error("xlsx");
+  const rels = (await zipTexto(z, "xl/_rels/workbook.xml.rels")) || "";
+  const hojas = [...wb.matchAll(/<sheet\b([^>]*?)\/?>/g)].map(m => ({nombre: xmlTxt((/\bname="([^"]*)"/.exec(m[1]) || [])[1] || ""), rid: (/\br:id="([^"]*)"/.exec(m[1]) || [])[1]}));
+  const h = hojas.find(x => norm(x.nombre) === "PRODUCTOS") || hojas[0];
+  const rel = h && [...rels.matchAll(/<Relationship\b([^>]*?)\/?>/g)].find(x => (/\bId="([^"]*)"/.exec(x[1]) || [])[1] === h.rid);
+  const t = rel && (/\bTarget="([^"]*)"/.exec(rel[1]) || [])[1];
+  const ruta = t ? (t.startsWith("/") ? t.slice(1) : "xl/" + t) : "xl/worksheets/sheet1.xml";
+  const xs = await zipTexto(z, "xl/sharedStrings.xml");
+  const textos = xs ? [...xs.replace(/<si\s*\/>/g, "<si></si>").matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(m => xmlTextos(m[1])) : [];
+  const hoja = await zipTexto(z, ruta);
+  if (!hoja) throw new Error("xlsx");
+  return xlsxFilas(hoja, textos);
+}
+function leerCsv(texto){
+  texto = texto.replace(/^\uFEFF/, "");
+  const sep = texto.includes("\t") ? "\t" : (texto.split(";").length > texto.split(",").length ? ";" : ",");
+  const filas = []; let fila = [], cel = "", q = false;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (q) { if (c === '"') { if (texto[i + 1] === '"') { cel += '"'; i++; } else q = false; } else cel += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { fila.push(cel); cel = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && texto[i + 1] === "\n") i++; fila.push(cel); cel = ""; filas.push(fila); fila = []; }
+    else cel += c;
+  }
+  if (cel || fila.length) { fila.push(cel); filas.push(fila); }
+  return filas;
+}
+// Excel en español guarda los CSV en Windows-1252: si no es UTF-8 válido se lee así.
+async function textoArchivo(f){
+  const buf = await f.arrayBuffer();
+  try { return new TextDecoder("utf-8", {fatal:true}).decode(buf); } catch (e) { return new TextDecoder("windows-1252").decode(buf); }
+}
+let archProductos = null;
+async function elegirArchivo(e){
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  const aviso = t => { $("#aviso-arch").textContent = t; };
+  archProductos = null; $("#btn-arch").hidden = true; aviso("Leyendo el archivo…");
+  try {
+    let filas;
+    if (/\.xlsx$/i.test(f.name)) {
+      if (typeof DecompressionStream === "undefined") return aviso("Este navegador es muy antiguo para leer .xlsx. Actualiza Chrome o guarda el archivo como CSV.");
+      filas = await leerXlsx(await f.arrayBuffer());
+    } else if (/\.(csv|txt|tsv)$/i.test(f.name)) filas = leerCsv(await textoArchivo(f));
+    else return aviso(/\.xls$/i.test(f.name) ? "Ese es un Excel antiguo (.xls). Ábrelo y guárdalo como «Libro de Excel (.xlsx)»." : "Elige un archivo .xlsx o .csv.");
+    const r = filasAProductos(filas);
+    if (!r.buenas.length) return aviso("No encontré productos. El archivo debe tener tres columnas: código, nombre y precio (mayor que cero).");
+    archProductos = r;
+    aviso(`«${f.name}»: ${r.buenas.length.toLocaleString("es-CO")} productos listos para cargar` + (r.omitidas ? ` (${r.omitidas} filas omitidas por estar incompletas).` : "."));
+    $("#btn-arch").textContent = `Cargar ${r.buenas.length.toLocaleString("es-CO")} productos`; $("#btn-arch").hidden = false;
+  } catch (err) { aviso("No pude leer el archivo. Revisa que sea un .xlsx o .csv con las columnas código, nombre y precio."); }
+}
+async function cargarArchivo(){
+  if (!archProductos) return;
+  const r = archProductos;
+  if (await subirProductos(r.buenas, r.omitidas, "#aviso-arch")) { archProductos = null; $("#btn-arch").hidden = true; }
 }
 
 /* ---------- datos ---------- */
@@ -982,6 +1109,8 @@ $("#btn-clave").addEventListener("click", entrarProductos);
 $("#clave").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); entrarProductos(); } });
 $("#btn-salir").addEventListener("click", () => { claveProd = ""; pintarCandado(); });
 $("#btn-bulk").addEventListener("click", cargarLista);
+$("#arch-prod").addEventListener("change", elegirArchivo);
+$("#btn-arch").addEventListener("click", cargarArchivo);
 $("#p-buscar").addEventListener("input", pintarProductos);
 $("#h-desde").addEventListener("change", cargarHistorial);
 $("#h-hasta").addEventListener("change", cargarHistorial);
